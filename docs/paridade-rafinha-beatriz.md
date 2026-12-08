@@ -1,19 +1,19 @@
-# Paridade Rafinha ↔ Beatys — controle de sincronia
+# Paridade Rafinha ↔ Beatrys — controle de sincronia
 
 > **Regra do cliente (08/12/2026): toda alteração/atualização feita no site da
-> Rafinha tem que ser feita também no site da Beatys, e vice-versa quando for
+> Rafinha tem que ser feita também no site da Beatrys, e vice-versa quando for
 > uma correção geral. Os dois sites andam juntos e atualizados, sempre em
 > produção.**
 >
 > Este documento é o controle dessa sincronia. **Atualize-o a cada port.**
-> Como portar: `git cherry-pick` do commit da Rafinha no repo da Beatys
+> Como portar: `git cherry-pick` do commit da Rafinha no repo da Beatrys
 > (remote `rafinha` já configurado apontando para `~/workspace/agenda-rafinha`),
-> resolvendo conflitos de marca (Beatys × Rafinha), build + typecheck zero
+> resolvendo conflitos de marca (Beatrys × Rafinha), build + typecheck zero
 > erros, push na main (deploy automático) e verificação ao vivo.
 
 - **Rafinha:** https://agenda-rafinha.vercel.app/ — repo `ckojak/agenda-rafinha`
-- **Beatys:** https://agenda-beatriz.vercel.app/ — repo `ckojak/agenda-beatriz`
-- **Base da cópia:** Beatys copiada da Rafinha em 08/12/2026 (`1c32cca`), com a
+- **Beatrys:** https://agenda-beatriz.vercel.app/ — repo `ckojak/agenda-beatriz`
+- **Base da cópia:** Beatrys copiada da Rafinha em 08/12/2026 (`1c32cca`), com a
   main da Rafinha em `34ab3a1` + `042217c`. Tudo que já estava na main da
   Rafinha nessa data veio junto na base.
 
@@ -22,7 +22,7 @@
 Legenda: ✅ sincronizado · ⏳ pendente de port · 🔀 divergente por desenho
 (não portar).
 
-| Funcionalidade / correção | Commit Rafinha | Commit Beatys | Data | Status |
+| Funcionalidade / correção | Commit Rafinha | Commit Beatrys | Data | Status |
 |---|---|---|---|---|
 | Pagamento + WhatsApp por profissional (token MP e WhatsApp da profissional do agendamento; fallback p/ conta admin) | `34ab3a1` | `1c32cca` (base) | 08/12/2026 | ✅ |
 | Fix: rewrite `/api/my-bookings/cancel` → `/api/my-bookings` (cancelamento pela cliente) | `042217c` | `1c32cca` (base) | 08/12/2026 | ✅ |
@@ -49,15 +49,15 @@ Legenda: ✅ sincronizado · ⏳ pendente de port · 🔀 divergente por desenho
 | Resumo do dia, aniversário DD/MM, erro amigável de pagamento, abas fixas + cron diário de liberação de reservas (`0 9 * * *` UTC) | `ee38d1a` | `1c32cca` (base) | 08/12/2026 | ✅ |
 | Correção de textos grudados (serviço + profissional) | `a9c4049` | `1c32cca` (base) | 08/12/2026 | ✅ |
 | Política: tolerância de atraso 10 min (padrão) | `cf503e4` | `1c32cca` (base) | 07/12/2026 | ✅ |
-| Migration `get_booking_status` devolvendo `professional_whatsapp` | — (não existe: na Rafinha o campo vem da camada API, `api/my-bookings.ts` junta `pr.whatsapp`; o `5e95d26` da Beatys recria a função em SQL, redundante mas inofensivo — os dois sites devolvem o campo) | `5e95d26` | 08/12/2026 | ✅ equivalente |
+| Migration `get_booking_status` devolvendo `professional_whatsapp` | — (não existe: na Rafinha o campo vem da camada API, `api/my-bookings.ts` junta `pr.whatsapp`; o `5e95d26` da Beatrys recria a função em SQL, redundante mas inofensivo — os dois sites devolvem o campo) | `5e95d26` | 08/12/2026 | ✅ equivalente |
 
 ## Divergências por desenho (não portar)
 
-| Item | Rafinha | Beatys |
+| Item | Rafinha | Beatrys |
 |---|---|---|
-| Marca / nome exibido | Rafinha Moraes — Lash Rhafinha Morais | Beatys Macedo — @beatrys_lashdesigner |
+| Marca / nome exibido | Rafinha Moraes — Lash Rhafinha Morais | Beatrys Macedo — @beatrys_lashdesigner |
 | Descriptor Mercado Pago | `LASH RAFINHA` | `LASH BEATRYS` |
-| Catálogo | Serviços da Rafinha (ex.: Henna R$ 40, 30% sinal) | 10 serviços próprios da Beatys |
+| Catálogo | Serviços da Rafinha (ex.: Henna R$ 40, 30% sinal) | 10 serviços próprios da Beatrys |
 | WhatsApp do estúdio / profissional | (21) 99218-5302 | (21) 96666-2887 |
 | Instagram | @lash.rhafinhamorais | @beatrys_lashdesigner |
 | Banco de dados | Neon `agenda-rafinha` | Neon `agenda_beatriz` (separado) |
@@ -65,7 +65,7 @@ Legenda: ✅ sincronizado · ⏳ pendente de port · 🔀 divergente por desenho
 | Conta MP conectada (Split) | KOJAKSOLUCOES (pessoal do Carlos) | Fallback p/ conta admin até ela conectar a dela |
 | Senha de admin | Própria (cofre) | Própria `Beatrys9877` (cofre) |
 | Cookie de sessão admin | `rafinha_admin` | `beatriz_admin` |
-| Foto de marca | `public/brand/` da Rafinha | `public/brand/perfil.jpg` (foto do estúdio da Beatys) |
+| Foto de marca | `public/brand/` da Rafinha | `public/brand/perfil.jpg` (foto do estúdio da Beatrys) |
 
 ## Compartilhado entre os dois (não mexer sem avisar)
 

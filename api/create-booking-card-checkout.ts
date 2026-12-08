@@ -123,7 +123,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // via marketplace_fee, só no split. A taxa é calculada DEPOIS de saber
     // o modo, porque o valor muda entre split e fallback.
     const payerEmail =
-      customer_email || `agendamento+${String(bookingId).slice(0, 8)}@beatysmacedo.com.br`;
+      customer_email || `agendamento+${String(bookingId).slice(0, 8)}@beatrysmacedo.com.br`;
 
     // --- 2. Preferência no Mercado Pago (Checkout Pro) ------------------------
     // Split POR PROFISSIONAL — se a profissional do agendamento conectou a

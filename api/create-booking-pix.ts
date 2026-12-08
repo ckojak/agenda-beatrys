@@ -169,7 +169,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // usamos um endereço derivado da reserva (só para identificar o pagador
     // no painel do MP — nenhum e-mail é enviado para ele).
     const payerEmail =
-      customer_email || `agendamento+${String(bookingId).slice(0, 8)}@beatysmacedo.com.br`;
+      customer_email || `agendamento+${String(bookingId).slice(0, 8)}@beatrysmacedo.com.br`;
 
     // --- 2. Pix no Mercado Pago ----------------------------------------------
     // Split POR PROFISSIONAL — se a profissional do agendamento conectou a
