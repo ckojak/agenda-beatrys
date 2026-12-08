@@ -75,7 +75,7 @@ begin
     raise exception 'Profissional indisponível';
   end if;
 
-  perform pg_advisory_xact_lock(hashtext('agenda-rafinha-' || v_professional_id::text || '-' || p_booking_date::text));
+  perform pg_advisory_xact_lock(hashtext('agenda-beatriz-' || v_professional_id::text || '-' || p_booking_date::text));
 
   if p_booking_date < v_today then
     raise exception 'Não é possível agendar em data passada';
