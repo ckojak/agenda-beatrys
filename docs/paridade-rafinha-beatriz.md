@@ -31,6 +31,7 @@ Legenda: ✅ sincronizado · ⏳ pendente de port · 🔀 divergente por desenho
 | **Pix 3/4:** botão "Cancelar reserva" na tela do Pix pendente, confirmação inline, volta ao início (sem rota nova, 12 functions) | `9a3160b` | `65645c4` | 08/12/2026 | ✅ |
 | **Pix 4/4:** `whatsappConfirmUrl()` com opção `pending` + mesmo botão no retorno do cartão em análise | `9a3160b` | `65645c4` | 08/12/2026 | ✅ |
 | Taxa exibida conforme o modo real (split = metade; fallback = cheia): `mp_connected` em `/api/services` e `/api/professionals` + `calcDisplayFeeCents()` na tela de pagamento (antes a tela sempre mostrava split e o Pix cobrava a cheia na Beatys: R$ 53,77 vs R$ 55,04) | `cc44691` | `a3976f8` | 08/12/2026 | ✅ |
+| UX como a Agenda Ágil: hero minimalista (foto em destaque, frase curta, botão grande, pílulas WhatsApp/Instagram, sem faixa escura), título próprio "Agende em menos de 1 minuto", resumo fixo com valores em todas as etapas (sidebar desktop + barra inferior celular), calendário com underline verde no dia com vaga / vermelho sem vaga / selecionado dourado (sem "N livres"), cartão da profissional no fluxo, frase de orientação por etapa, CPF no formulário (máscara + validação; SQL em `db/migrations/2026-12-08-cpf-cliente.sql`, NÃO aplicado — aguarda confirmação do Carlos; API só grava o CPF quando a coluna existe) | `d7c3a09` | `49ee084` | 08/12/2026 | ✅ |
 | Multi-profissional (passo Profissional no fluxo, aba Profissionais, slots por profissional) | `c6c1c7c` + `959113f` | `1c32cca` (base) | 07/12/2026 | ✅ |
 | Depósito configurável por serviço (% ou fixo) + opção pagar 100% | `43255e0` | `1c32cca` (base) | 08/12/2026 | ✅ |
 | Limites de agendamento (2h antecedência, máx. 3 futuros, cancelar até 4h antes) | `55b765f` | `1c32cca` (base) | 08/12/2026 | ✅ |
@@ -81,3 +82,7 @@ Legenda: ✅ sincronizado · ⏳ pendente de port · 🔀 divergente por desenho
   (cherry-pick; conflito em `src/lib/api.ts` resolvido mantendo fallback
   "Beatrys"; fallbacks "Rafinha" em `BookingPage.tsx`/`ReturnPage.tsx`
   trocados por "Beatrys").
+- 08/12/2026 — `d7c3a09` → `49ee084`: UX como a Agenda Ágil
+  (cherry-pick; conflito em `src/config/privacy.ts` resolvido mantendo
+  "Beatrys Macedo" + CPF; `docs/prompt-lovable-beatriz.md` entrou junto no
+  commit — doc já existente no repo, sem segredos).
