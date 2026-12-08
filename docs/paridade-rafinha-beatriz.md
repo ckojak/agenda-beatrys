@@ -1,0 +1,82 @@
+# Paridade Rafinha ↔ Beatys — controle de sincronia
+
+> **Regra do cliente (08/12/2026): toda alteração/atualização feita no site da
+> Rafinha tem que ser feita também no site da Beatys, e vice-versa quando for
+> uma correção geral. Os dois sites andam juntos e atualizados, sempre em
+> produção.**
+>
+> Este documento é o controle dessa sincronia. **Atualize-o a cada port.**
+> Como portar: `git cherry-pick` do commit da Rafinha no repo da Beatys
+> (remote `rafinha` já configurado apontando para `~/workspace/agenda-rafinha`),
+> resolvendo conflitos de marca (Beatys × Rafinha), build + typecheck zero
+> erros, push na main (deploy automático) e verificação ao vivo.
+
+- **Rafinha:** https://agenda-rafinha.vercel.app/ — repo `ckojak/agenda-rafinha`
+- **Beatys:** https://agenda-beatriz.vercel.app/ — repo `ckojak/agenda-beatriz`
+- **Base da cópia:** Beatys copiada da Rafinha em 08/12/2026 (`1c32cca`), com a
+  main da Rafinha em `34ab3a1` + `042217c`. Tudo que já estava na main da
+  Rafinha nessa data veio junto na base.
+
+## Tabela de paridade
+
+Legenda: ✅ sincronizado · ⏳ pendente de port · 🔀 divergente por desenho
+(não portar).
+
+| Funcionalidade / correção | Commit Rafinha | Commit Beatys | Data | Status |
+|---|---|---|---|---|
+| Pagamento + WhatsApp por profissional (token MP e WhatsApp da profissional do agendamento; fallback p/ conta admin) | `34ab3a1` | `1c32cca` (base) | 08/12/2026 | ✅ |
+| Fix: rewrite `/api/my-bookings/cancel` → `/api/my-bookings` (cancelamento pela cliente) | `042217c` | `1c32cca` (base) | 08/12/2026 | ✅ |
+| **Pix 1/4:** botão "Avisar a {nome} no WhatsApp" na tela do Pix pendente, msg pré-preenchida ("estou pagando agora") p/ o número da profissional | `9a3160b` | `65645c4` | 08/12/2026 | ✅ |
+| **Pix 2/4:** título da tela do Pix mostra o TOTAL (sinal + taxa); `get_booking_status()` mescla `fee_amount_cents` (sem migration) | `9a3160b` | `65645c4` | 08/12/2026 | ✅ |
+| **Pix 3/4:** botão "Cancelar reserva" na tela do Pix pendente, confirmação inline, volta ao início (sem rota nova, 12 functions) | `9a3160b` | `65645c4` | 08/12/2026 | ✅ |
+| **Pix 4/4:** `whatsappConfirmUrl()` com opção `pending` + mesmo botão no retorno do cartão em análise | `9a3160b` | `65645c4` | 08/12/2026 | ✅ |
+| Multi-profissional (passo Profissional no fluxo, aba Profissionais, slots por profissional) | `c6c1c7c` + `959113f` | `1c32cca` (base) | 07/12/2026 | ✅ |
+| Depósito configurável por serviço (% ou fixo) + opção pagar 100% | `43255e0` | `1c32cca` (base) | 08/12/2026 | ✅ |
+| Limites de agendamento (2h antecedência, máx. 3 futuros, cancelar até 4h antes) | `55b765f` | `1c32cca` (base) | 08/12/2026 | ✅ |
+| Pacotes de sessões (modelos, venda, baixa automática) | `fbc634e` | `1c32cca` (base) | 08/12/2026 | ✅ |
+| Estoque (produtos, movimentações, consumo por serviço) | `c23adec` | `1c32cca` (base) | 08/12/2026 | ✅ |
+| Anamnese digital (modelo, link por agendamento, página pública) | `9fb748f` | `1c32cca` (base) | 08/12/2026 | ✅ |
+| Recorrência (série semanal/quinzenal/mensal, pagamento por ocorrência) | `3024533` | `1c32cca` (base) | 08/12/2026 | ✅ |
+| Financeiro completo (caixa, comissões, fechamento) | `b43203c` | `1c32cca` (base) | 08/12/2026 | ✅ |
+| Clientes: bloqueio, faltosos, perdidos e QR da página pública | `2d0f22e` | `1c32cca` (base) | 08/12/2026 | ✅ |
+| Clientes: importar/exportar CSV no formato do Agenda Ágil | `8bbc1ab` / `e7e8457` | `1c32cca` (base) | 08/12/2026 | ✅ |
+| WhatsApp automação: painel de status e roadmap (sem envio automático) | `090b8c7` | `1c32cca` (base) | 08/12/2026 | ✅ |
+| Responsivo (site e admin em 360px e desktop) | `58b20c7` / `9f5728f` | `1c32cca` (base) | 08/12/2026 | ✅ |
+| Split Mercado Pago 50/50 + `application_fee`/`marketplace_fee` R$ 2,00 | `05fb21a` / `aed9d71` | `1c32cca` (base) | 07–08/12/2026 | ✅ |
+| Fix tela em branco no admin (TDZ `isPaid`/`isRefunded`/`feeOf`) | `76afb16` | `1c32cca` (base) | 08/12/2026 | ✅ |
+| Consolidação p/ 12 Serverless Functions (limite do plano Hobby) | `0e34c39` | `1c32cca` (base) | 08/12/2026 | ✅ |
+| Menu "⋮ Mais opções" no admin (abas secundárias) | `35dd42c` | `1c32cca` (base) | 08/12/2026 | ✅ |
+| Resumo do dia, aniversário DD/MM, erro amigável de pagamento, abas fixas + cron diário de liberação de reservas (`0 9 * * *` UTC) | `ee38d1a` | `1c32cca` (base) | 08/12/2026 | ✅ |
+| Correção de textos grudados (serviço + profissional) | `a9c4049` | `1c32cca` (base) | 08/12/2026 | ✅ |
+| Política: tolerância de atraso 10 min (padrão) | `cf503e4` | `1c32cca` (base) | 07/12/2026 | ✅ |
+| Migration `get_booking_status` devolvendo `professional_whatsapp` | — (na Rafinha a função foi recriada sem migration) | `5e95d26` | 08/12/2026 | 🔀 só Beatys — verificar se a Rafinha precisa da migration |
+
+## Divergências por desenho (não portar)
+
+| Item | Rafinha | Beatys |
+|---|---|---|
+| Marca / nome exibido | Rafinha Moraes — Lash Rhafinha Morais | Beatys Macedo — @beatrys_lashdesigner |
+| Descriptor Mercado Pago | `LASH RAFINHA` | `LASH BEATRYS` |
+| Catálogo | Serviços da Rafinha (ex.: Henna R$ 40, 30% sinal) | 10 serviços próprios da Beatys |
+| WhatsApp do estúdio / profissional | (21) 99218-5302 | (21) 96666-2887 |
+| Instagram | @lash.rhafinhamorais | @beatrys_lashdesigner |
+| Banco de dados | Neon `agenda-rafinha` | Neon `agenda_beatriz` (separado) |
+| Env vars | `RAFINHA_*` | `BEATRIZ_*` |
+| Conta MP conectada (Split) | KOJAKSOLUCOES (pessoal do Carlos) | Fallback p/ conta admin até ela conectar a dela |
+| Senha de admin | Própria (cofre) | Própria `Beatrys9877` (cofre) |
+| Cookie de sessão admin | `rafinha_admin` | `beatriz_admin` |
+| Foto de marca | `public/brand/` da Rafinha | `public/brand/perfil.jpg` (foto do estúdio da Beatys) |
+
+## Compartilhado entre os dois (não mexer sem avisar)
+
+- Aplicativo Mercado Pago **"PremierPass e Tv Oculta"** (nº 2789923559643704):
+  5 URIs de redirecionamento registradas (inclui as de produção das duas).
+  Não apagar o app nem regenerar o Client Secret — quebra os dois sites.
+- Conta admin/CNPJ do Mercado Pago como fallback de pagamento nos dois sites.
+
+## Histórico de ports
+
+- 08/12/2026 — `9a3160b` → `65645c4`: 4 correções da tela do Pix
+  (cherry-pick; conflito em `src/lib/api.ts` resolvido mantendo fallback
+  "Beatrys"; fallbacks "Rafinha" em `BookingPage.tsx`/`ReturnPage.tsx`
+  trocados por "Beatrys").
