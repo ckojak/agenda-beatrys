@@ -34,6 +34,7 @@ export default function ContactBlock() {
             Localização
           </a>
         )}
+        {BRAND.instagramUrl && (
         <a
           href={BRAND.instagramUrl}
           target="_blank"
@@ -47,6 +48,7 @@ export default function ContactBlock() {
           </svg>
           Instagram
         </a>
+        )}
       </div>
     </section>
   );

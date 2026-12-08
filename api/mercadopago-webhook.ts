@@ -5,7 +5,7 @@
 //
 // Regras de segurança (iguais às do Premier Pass):
 //   1. Valida a assinatura x-signature com HMAC-SHA256 usando o segredo do
-//      webhook (RAFINHA_MERCADOPAGO_WEBHOOK_SECRET). Sem o segredo
+//      webhook (BEATRIZ_MERCADOPAGO_WEBHOOK_SECRET). Sem o segredo
 //      configurado, registra um alerta bem visível e segue — porque o dado
 //      que importa NÃO vem do corpo da notificação: logo abaixo buscamos o
 //      pagamento direto na API do Mercado Pago com o nosso access token.
@@ -58,7 +58,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const paymentIdStr = String(paymentId);
 
     const accessToken = getMpAccessToken();
-    const webhookSecret = process.env.RAFINHA_MERCADOPAGO_WEBHOOK_SECRET;
+    const webhookSecret = process.env.BEATRIZ_MERCADOPAGO_WEBHOOK_SECRET;
     const isSandbox = accessToken.startsWith('TEST-');
 
     if (webhookSecret) {
@@ -69,7 +69,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return json(res, 401, { error: 'Assinatura inválida' });
       }
     } else {
-      logStep('*** ATENCAO CONFIGURACAO *** RAFINHA_MERCADOPAGO_WEBHOOK_SECRET ausente: ' +
+      logStep('*** ATENCAO CONFIGURACAO *** BEATRIZ_MERCADOPAGO_WEBHOOK_SECRET ausente: ' +
         'verificacao de assinatura DESLIGADA. Cadastre o secret na Vercel.');
     }
 

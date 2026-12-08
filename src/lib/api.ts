@@ -8,14 +8,14 @@ import type { ClientCsvRow } from './csv';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined || '').replace(/\/$/, '');
 
-// WhatsApp público do estúdio (link da bio do Instagram @lash.rhafinhamorais).
-export const STUDIO_WHATSAPP = '5521992185302';
+// WhatsApp público do estúdio (número da Beatriz).
+export const STUDIO_WHATSAPP = '5521966662887';
 export const STUDIO_WHATSAPP_URL = `https://wa.me/${STUDIO_WHATSAPP}`;
 
 // Chave onde a página de agendamento guarda a reserva em andamento
 // (booking_id + nome da cliente), para retomar a tela do Pix/confirmada
 // quando ela sai do site para pagar no banco e volta depois.
-export const BOOKING_STORAGE_KEY = 'rafinha-booking';
+export const BOOKING_STORAGE_KEY = 'beatriz-booking';
 
 export interface StoredBooking {
   booking_id: string;
@@ -72,7 +72,7 @@ export function whatsappConfirmUrl(opts: {
   const paid = opts.fullPayment
     ? `Pagamento integral de ${opts.depositBrl} via ${opts.methodLabel}.`
     : `Sinal de ${opts.depositBrl} pago via ${opts.methodLabel}.`;
-  const firstName = opts.professionalName?.trim().split(' ')[0] || 'Rafinha';
+  const firstName = opts.professionalName?.trim().split(' ')[0] || 'Beatriz';
   const text =
     `Olá, ${firstName}! ${who}` +
     `Acabei de agendar ${opts.serviceName}${withPro} para ${opts.dateLong} às ${opts.time}. ` +

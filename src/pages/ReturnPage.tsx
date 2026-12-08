@@ -110,7 +110,7 @@ export default function ReturnPage() {
             </p>
             <p className="text-sm text-stone-500 mt-3">
               Seu horário está garantido. Toque no botão abaixo para avisar a{' '}
-              {status.professional_name?.trim().split(' ')[0] || 'Rafinha'} no WhatsApp — a
+              {status.professional_name?.trim().split(' ')[0] || 'Beatriz'} no WhatsApp — a
               mensagem já vai pronta com seu nome, o dia, a hora, o serviço e o valor pago.
             </p>
           </>

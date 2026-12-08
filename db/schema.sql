@@ -1,5 +1,5 @@
 -- ============================================================================
--- Lash Rhafinha Morais — Agenda Online
+-- Beatriz Macedo — Agenda Online
 -- Schema do banco (Neon Postgres, plano gratuito)
 -- Rode com: psql "$DATABASE_URL" -f db/schema.sql
 --           (ou cole no SQL Editor do painel do Neon)
@@ -318,7 +318,7 @@ declare
   v_now_time time := (now() at time zone 'America/Sao_Paulo')::time;
   v_conflict boolean;
 begin
-  perform pg_advisory_xact_lock(hashtext('agenda-rafinha-' || p_booking_date::text));
+  perform pg_advisory_xact_lock(hashtext('agenda-beatriz-' || p_booking_date::text));
 
   select * into v_service
     from public.services

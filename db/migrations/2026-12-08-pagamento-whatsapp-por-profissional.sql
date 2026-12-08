@@ -1,9 +1,9 @@
 -- ============================================================================
--- Pagamento e WhatsApp POR PROFISSIONAL — agenda-rafinha
+-- Pagamento e WhatsApp POR PROFISSIONAL — agenda-beatriz (cópia da agenda-rafinha)
 -- NÃO APLICAR sem a confirmação do Carlos (regra dele).
 -- 1. WhatsApp no cadastro da profissional.
 -- 2. Conexão Mercado Pago vinculada à profissional (uma por profissional).
---    A conexão atual (conta KOJAKSOLUCOES) é backfillada para a Rafinha.
+--    A conexão atual (conta KOJAKSOLUCOES) é backfillada para a Beatriz.
 -- Idempotente (IF NOT EXISTS / ON CONFLICT): pode rodar de novo se parar.
 -- ============================================================================
 
@@ -18,11 +18,11 @@ ALTER TABLE public.mp_seller_connections
   ADD COLUMN IF NOT EXISTS professional_id uuid REFERENCES public.professionals(id);
 
 -- Backfill: só a conexão MAIS RECENTE (a que o código usa — ORDER BY
--- updated_at DESC LIMIT 1) é a da Rafinha. Linhas antigas (ex.: conta de
+-- updated_at DESC LIMIT 1) é a da Beatriz. Linhas antigas (ex.: conta de
 -- teste sandbox) ficam com professional_id NULL e não conflitam com a
 -- UNIQUE abaixo (NULLs não conflitam entre si no Postgres).
 UPDATE public.mp_seller_connections
-  SET professional_id = '11111111-1111-1111-1111-111111111111'
+  SET professional_id = '22222222-2222-2222-2222-222222222222'
   WHERE professional_id IS NULL
     AND id = (SELECT id FROM public.mp_seller_connections ORDER BY updated_at DESC LIMIT 1);
 

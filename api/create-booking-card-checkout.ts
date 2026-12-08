@@ -123,7 +123,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // via marketplace_fee, só no split. A taxa é calculada DEPOIS de saber
     // o modo, porque o valor muda entre split e fallback.
     const payerEmail =
-      customer_email || `agendamento+${String(bookingId).slice(0, 8)}@lashrafinha.com.br`;
+      customer_email || `agendamento+${String(bookingId).slice(0, 8)}@beatrizmacedo.com.br`;
 
     // --- 2. Preferência no Mercado Pago (Checkout Pro) ------------------------
     // Split POR PROFISSIONAL — se a profissional do agendamento conectou a
@@ -177,7 +177,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // Parcelamento até 12x, com juros para o comprador (ver comentário no
       // topo do arquivo: a regra de juros vive na conta MP da vendedora).
       payment_methods: { installments: 12 },
-      statement_descriptor: 'LASH RAFINHA',
+      statement_descriptor: 'LASH BEATRIZ',
     };
     // No split, o ganho nosso (R$ 2,00) volta via marketplace_fee. A taxa
     // que a cliente paga (metade) já está embutida no unit_price.

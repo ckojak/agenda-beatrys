@@ -3,15 +3,17 @@
 // As CORES e FONTES ficam em src/index.css (:root) + tailwind.config.js.
 
 export const BRAND = {
-  name: 'Lash Rhafinha Morais',
-  shortName: 'Lash Rhafinha Morais',
-  initials: 'R',
-  tagline: 'Extensão de cílios • Jardim Primavera, Duque de Caxias',
-  address: 'Jardim Primavera, Duque de Caxias (RJ)',
-  whatsappNumber: '5521992185302',
-  whatsappUrl: 'https://wa.me/5521992185302',
-  instagram: 'https://instagram.com/lash.rhafinhamorais',
-  instagramUrl: 'https://instagram.com/lash.rhafinhamorais',
+  name: 'Beatriz Macedo',
+  shortName: 'Beatriz Macedo',
+  initials: 'B',
+  tagline: 'Extensão de cílios',
+  // Endereço ainda não confirmado com ela — 'A combinar' até ela informar.
+  address: 'A combinar',
+  whatsappNumber: '5521966662887',
+  whatsappUrl: 'https://wa.me/5521966662887',
+  // Instagram dela ainda não informado — vazio esconde o botão.
+  instagram: '',
+  instagramUrl: '',
   // Link do Google Maps do estúdio — vazio por enquanto: com ele vazio,
   // o botão "Localização" fica escondido.
   mapsUrl: '',

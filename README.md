@@ -1,8 +1,7 @@
-# Lash Rhafinha Morais — Site de Agendamento
+# Beatriz Macedo — Site de Agendamento
 
-Site de agendamento online para o estúdio de extensão de cílios da **Rafinha Moraes**
-([@lash.rhafinhamorais](https://www.instagram.com/lash.rhafinhamorais) — Jardim Primavera,
-Duque de Caxias/RJ).
+Site de agendamento online para o estúdio de extensão de cílios da **Beatriz Macedo**
+.
 
 A cliente escolhe o serviço, o dia e o horário, informa nome e WhatsApp e paga
 **50% de sinal** — via **Pix** (QR Code + copia-e-cola na própria página) ou **cartão**
@@ -102,7 +101,7 @@ dela cai **direto na conta dela**; a plataforma fica com R$ 2,00 por
 pagamento via `application_fee` (Pix) / `marketplace_fee` (cartão), e a taxa
 é dividida 50/50 entre cliente e profissional (ver `src/config/fees.ts`).
 - **Sem conexão** (ou token recusado): cai no fallback — o dinheiro vai para
-  a conta do administrador (`RAFINHA_MERCADOPAGO_ACCESS_TOKEN`), a cliente
+  a conta do administrador (`BEATRIZ_MERCADOPAGO_ACCESS_TOKEN`), a cliente
   paga a taxa cheia e o repasse é manual na aba Financeiro. A venda não trava.
 - **Mesma conta em duas profissionais: proibido** — o callback recusa com
   `mp=erro_vinculo` em vez de roubar a conexão.
@@ -131,7 +130,7 @@ na tela do Mercado Pago — não passam por este servidor.
 ### Anti-fraude e consistência
 - **Valor calculado no servidor:** o frontend nunca decide quanto cobrar.
 - **Webhook com validação de assinatura:** HMAC-SHA256 do `x-signature` com
-  `RAFINHA_MERCADOPAGO_WEBHOOK_SECRET`. Sem o segredo, segue com alerta —
+  `BEATRIZ_MERCADOPAGO_WEBHOOK_SECRET`. Sem o segredo, segue com alerta —
   porque o dado que vale vem da API do MP, não do corpo da notificação.
 - **Conferência de valor:** pagamento aprovado com valor menor que o sinal é
   rejeitado como `underpaid` e **não** confirma o horário.
@@ -149,7 +148,7 @@ na tela do Mercado Pago — não passam por este servidor.
 ## Estrutura do repositório
 
 ```
-agenda-rafinha/
+agenda-beatriz/
 ├── src/                    # Frontend React + Vite + Tailwind (mobile-first)
 │   ├── lib/api.ts          # Cliente HTTP da API (/api/*)
 │   ├── lib/format.ts       # Formatação pt-BR
@@ -261,22 +260,22 @@ repassa para ela. A taxa da plataforma (R$ 2,00 por pagamento) volta para a
 conta dele via `application_fee`/`marketplace_fee`.
 1. No painel do MP do Carlos: **Suas integrações > Credenciais > Credenciais
    de produção** — copie o **Access Token** (começa com `APP_USR-`).
-   Ele vira `RAFINHA_MERCADOPAGO_ACCESS_TOKEN`.
+   Ele vira `BEATRIZ_MERCADOPAGO_ACCESS_TOKEN`.
 2. Ainda no MP: **Suas integrações > Webhooks** — crie uma assinatura para a URL
    `https://SEU-DOMINIO/api/mercadopago-webhook` (veja o passo 4 para o domínio)
    e copie o **segredo** da assinatura. Ele vira
-   `RAFINHA_MERCADOPAGO_WEBHOOK_SECRET`.
+   `BEATRIZ_MERCADOPAGO_WEBHOOK_SECRET`.
    > Se a URL do webhook for configurada antes do deploy, use a URL da Vercel
    > depois do passo 4 e volte aqui para corrigir.
 
 ### 3. Criar o repositório no GitHub
 ```bash
-cd agenda-rafinha
+cd agenda-beatriz
 git init
 git add .
-git commit -m "Site de agendamento Lash Rhafinha Morais"
+git commit -m "Site de agendamento Beatriz Macedo"
 # crie o repositório vazio no GitHub e:
-git remote add origin https://github.com/SEU-USUARIO/agenda-rafinha.git
+git remote add origin https://github.com/ckojak/agenda-beatriz.git
 git push -u origin main
 ```
 > **Nunca** suba o `.env` com valores reais. O `.gitignore` já o exclui.
@@ -290,8 +289,8 @@ git push -u origin main
    | Variável | Valor |
    |---|---|
    | `DATABASE_URL` | connection string do Neon (com pooling) |
-   | `RAFINHA_MERCADOPAGO_ACCESS_TOKEN` | Access Token de produção do MP |
-   | `RAFINHA_MERCADOPAGO_WEBHOOK_SECRET` | segredo do webhook do MP |
+   | `BEATRIZ_MERCADOPAGO_ACCESS_TOKEN` | Access Token de produção do MP |
+   | `BEATRIZ_MERCADOPAGO_WEBHOOK_SECRET` | segredo do webhook do MP |
    | `ADMIN_PASSWORD_HASH` | hash bcrypt da senha (veja o passo 5) |
    | `SESSION_SECRET` | string longa e aleatória (veja o passo 5) |
    | `FRONTEND_URL` | `https://SEU-DOMINIO` (a URL da Vercel) |
@@ -334,7 +333,7 @@ e a cada criação de reserva. Para liberar mais rápido, agende o endpoint
 2. Confira no painel `/admin` se o agendamento aparece como confirmado e o
    sinal como pago.
 3. Troque as chaves de teste pelas de **produção** na Vercel e faça o redeploy.
-4. Coloque o link do site na **bio do Instagram** (@lash.rhafinhamorais).
+4. Coloque o link do site na **bio do Instagram** dela.
 
 ---
 
@@ -361,14 +360,14 @@ npm run typecheck:api    # funções de /api
 
 ## O que ainda falta o dono providenciar
 
-- [x] **Tabela real de preços** da Rafinha — recebida 07/12 (imagem da tabela dela) e já aplicada no `seed.sql`: Volume Brasileiro R$ 140, Manutenção Brasileiro R$ 100, Volume Egípcio R$ 160, Manutenção Egípcio R$ 115, Mega Volume R$ 220 (sem manutenção), Design com Henna R$ 40. Durações são estimativas (120/90/150/90/180/45 min) — confirmar com ela e ajustar no painel admin.
+- [x] **Tabela real de preços** da Beatriz — recebida 07/12 (imagem da tabela dela) e já aplicada no `seed.sql`: Volume Brasileiro R$ 140, Manutenção Brasileiro R$ 100, Volume Egípcio R$ 160, Manutenção Egípcio R$ 115, Mega Volume R$ 220 (sem manutenção), Design com Henna R$ 40. Durações são estimativas (120/90/150/90/180/45 min) — confirmar com ela e ajustar no painel admin.
 - [ ] **Dias e horários reais de atendimento** — o seed usa seg–sáb 09:00–18:00
       e domingo fechado (placeholder). Confirmar e ajustar no painel admin.
 - [x] **De qual conta Mercado Pago vêm as chaves** — decidido 07/12: conta do
-      **Carlos** (a Rafinha não tem MP). O dinheiro cai na conta dele e ele
+      **Carlos** (a Beatriz não tem MP). O dinheiro cai na conta dele e ele
       repassa para ela; o checkout mostra o nome dele.
 - [ ] **Domínio** (opcional): hoje o site usa o domínio da Vercel
-      (`*.vercel.app`). Um domínio próprio (ex.: `lashrafinha.com.br`) deixa o
+      (`*.vercel.app`). Um domínio próprio (ex.: `beatrizmacedo.com.br`) deixa o
       link da bio mais profissional — dá para comprar e apontar na Vercel depois.
 - [ ] **Foto/logo do estúdio** (opcional): hoje o cabeçalho usa a inicial "R".
       Se ela mandar a logo, é só trocar no `Header.tsx`.

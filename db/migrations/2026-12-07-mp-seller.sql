@@ -1,7 +1,7 @@
 -- ============================================================================
 -- NÃO APLICAR sem a confirmação do Carlos (pedido dele em 07/12/2026).
 -- Split 1:1 do Mercado Pago: guarda os tokens OAuth da conta da vendedora
--- (Rafinha) para criar os pagamentos direto na conta dela.
+-- (Beatriz) para criar os pagamentos direto na conta dela.
 --
 -- SEGURANÇA: a tabela guarda segredos (access_token, refresh_token).
 -- NENHUMA rota do frontend a lê: só as funções do servidor

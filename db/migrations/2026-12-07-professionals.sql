@@ -1,14 +1,14 @@
 -- ============================================================================
--- Multi-profissional — Lash Rhafinha Morais (07/12/2026)
+-- Multi-profissional — Beatriz Macedo (08/12/2026, cópia do site da Rafinha)
 -- NÃO APLICADO — aguardando confirmação do Carlos (regra dele).
 -- Rode o arquivo inteiro de uma vez no SQL Editor do Neon. As instruções
 -- são idempotentes (IF NOT EXISTS / ON CONFLICT / WHERE IS NULL): se parar
 -- no meio, pode rodar de novo.
 --
 -- O que faz:
---  1. Cria a tabela professionals (Rafinha é a primeira).
+--  1. Cria a tabela professionals (Beatriz é a primeira).
 --  2. Liga services e bookings a uma profissional (serviços e agendamentos
---     existentes passam a ser da Rafinha).
+--     existentes passam a ser da Beatriz).
 --  3. Corrige o índice único de horário: antes era (data, hora) — duas
 --     profissionais NÃO poderiam atender no mesmo horário. Agora é
 --     (profissional, data, hora).
@@ -36,14 +36,14 @@ create trigger professionals_updated_at
   before update on public.professionals
   for each row execute function public.set_updated_at();
 
--- Rafinha é a primeira profissional (id fixo para o backfill ser determinístico).
+-- Beatriz é a primeira profissional (id fixo para o backfill ser determinístico).
 insert into public.professionals (id, name, title, active, sort_order)
-values ('11111111-1111-1111-1111-111111111111', 'Rafinha Moraes', 'Lash designer', true, 1)
+values ('22222222-2222-2222-2222-222222222222', 'Beatriz Macedo', 'Lash designer', true, 1)
 on conflict (id) do nothing;
 
 -- 2. services -> professional_id
 alter table public.services add column if not exists professional_id uuid references public.professionals(id);
-update public.services set professional_id = '11111111-1111-1111-1111-111111111111' where professional_id is null;
+update public.services set professional_id = '22222222-2222-2222-2222-222222222222' where professional_id is null;
 alter table public.services alter column professional_id set not null;
 create index if not exists services_professional_idx on public.services (professional_id);
 
@@ -170,7 +170,7 @@ begin
     raise exception 'Profissional indisponível';
   end if;
 
-  perform pg_advisory_xact_lock(hashtext('agenda-rafinha-' || v_professional_id::text || '-' || p_booking_date::text));
+  perform pg_advisory_xact_lock(hashtext('agenda-beatriz-' || v_professional_id::text || '-' || p_booking_date::text));
 
   if p_booking_date < v_today then
     raise exception 'Não é possível agendar em data passada';

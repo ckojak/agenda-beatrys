@@ -1,6 +1,6 @@
 -- ============================================================================
 -- NÃO APLICAR sem a confirmação do Carlos (pedido dele em 07/12/2026).
--- Novas colunas em public.bookings para a 2ª etapa do site da Rafinha:
+-- Novas colunas em public.bookings para a 2ª etapa do site da Beatriz:
 --   fee_amount_cents   — taxa de serviço cobrada junto com o sinal (centavos)
 --   policy_accepted_at — data/hora em que a cliente aceitou a política
 --   policy_version     — versão da política aceita (ex.: 2026-12-07-v1)

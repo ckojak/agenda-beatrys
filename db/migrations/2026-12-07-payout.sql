@@ -1,7 +1,7 @@
 -- ============================================================================
 -- NÃO APLICAR sem a confirmação do Carlos (pedido dele em 07/12/2026).
 -- Controle de repasse (Parte 6): marca quais sinais já foram repassados
--- à Rafinha. O dinheiro entra na conta do administrador e o sinal precisa
+-- à Beatriz. O dinheiro entra na conta do administrador e o sinal precisa
 -- ser repassado a ela.
 --
 -- payout_status: 'a_repassar' (padrão) ou 'repassado'.

@@ -1348,7 +1348,7 @@ export default function AdminPage() {
   })();
 
   // Repasse (Parte 6): o sinal entra na conta do administrador e precisa ser
-  // repassado à Rafinha. "Estornado" é derivado de deposit_status='refunded'
+  // repassado à Beatriz. "Estornado" é derivado de deposit_status='refunded'
   // (sinal devolvido ao cliente) e sai do total a repassar.
   // (isPaid/isRefunded/feeOf estão declarados antes do bloco financeiro.)
   const approvedPayments = rangeBookings.filter((b) => isPaid(b) || isRefunded(b));
@@ -3452,7 +3452,7 @@ export default function AdminPage() {
               <div className="flex gap-2 mt-3">
                 <a
                   href={qrDataUrl || undefined}
-                  download="qr-agendamento-rafinha.png"
+                  download="qr-agendamento-beatriz.png"
                   className={`flex-1 text-center text-sm font-semibold rounded-full py-2.5 ${qrDataUrl ? 'bg-brand-600 text-white' : 'bg-stone-200 text-stone-400'}`}
                 >
                   Baixar QR (PNG)
@@ -3950,7 +3950,7 @@ export default function AdminPage() {
               </div>
             </div>
             <p className="text-xs text-stone-400 mt-3">
-              Os sinais entram na conta do administrador e precisam ser repassados à Rafinha.
+              Os sinais entram na conta do administrador e precisam ser repassados à Beatriz.
             </p>
 
             <h3 className="font-semibold text-stone-900 mt-6 mb-2">Pagamentos aprovados — repasse</h3>
@@ -4190,7 +4190,7 @@ export default function AdminPage() {
                       {!mpStatus?.hasAdminToken && (
                         <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 mt-3">
                           Atenção: nem o fluxo antigo está configurado (falta
-                          RAFINHA_MERCADOPAGO_ACCESS_TOKEN). Sem ele e sem a conexão, os
+                          BEATRIZ_MERCADOPAGO_ACCESS_TOKEN). Sem ele e sem a conexão, os
                           pagamentos não funcionam.
                         </p>
                       )}

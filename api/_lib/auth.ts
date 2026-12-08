@@ -3,16 +3,16 @@
 // Senha guardada como hash bcrypt na variável ADMIN_PASSWORD_HASH e sessão
 // em cookie HttpOnly assinado com HMAC (SESSION_SECRET).
 //
-// Cookie: rafinha_admin=<exp>.<hmac>
+// Cookie: beatriz_admin=<exp>.<hmac>
 //   exp  = timestamp de expiração (ms), 7 dias a partir do login
-//   hmac = HMAC-SHA256(SESSION_SECRET, `rafinha-admin:${exp}`)
+//   hmac = HMAC-SHA256(SESSION_SECRET, `beatriz-admin:${exp}`)
 // Nada de dado sensível dentro do cookie — só a expiração e a assinatura.
 // ============================================================================
 import bcrypt from 'bcryptjs';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
-export const SESSION_COOKIE = 'rafinha_admin';
+export const SESSION_COOKIE = 'beatriz_admin';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 dias
 
 function getSessionSecret(): string {
@@ -23,7 +23,7 @@ function getSessionSecret(): string {
 
 function sign(exp: number): string {
   return createHmac('sha256', getSessionSecret())
-    .update(`rafinha-admin:${exp}`)
+    .update(`beatriz-admin:${exp}`)
     .digest('hex');
 }
 

@@ -1552,7 +1552,7 @@ export default function BookingPage() {
               )}
             </p>
             <p className="text-sm text-stone-600 mt-3">
-              Toque no botão abaixo para avisar a {professional?.name?.trim().split(' ')[0] || 'Rafinha'} no
+              Toque no botão abaixo para avisar a {professional?.name?.trim().split(' ')[0] || 'Beatriz'} no
               WhatsApp — a mensagem já vai pronta com seu nome, o dia, a hora, o serviço e o valor pago.
             </p>
             <a
