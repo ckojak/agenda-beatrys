@@ -49,7 +49,7 @@ Legenda: ✅ sincronizado · ⏳ pendente de port · 🔀 divergente por desenho
 | Resumo do dia, aniversário DD/MM, erro amigável de pagamento, abas fixas + cron diário de liberação de reservas (`0 9 * * *` UTC) | `ee38d1a` | `1c32cca` (base) | 08/12/2026 | ✅ |
 | Correção de textos grudados (serviço + profissional) | `a9c4049` | `1c32cca` (base) | 08/12/2026 | ✅ |
 | Política: tolerância de atraso 10 min (padrão) | `cf503e4` | `1c32cca` (base) | 07/12/2026 | ✅ |
-| Migration `get_booking_status` devolvendo `professional_whatsapp` | — (na Rafinha a função foi recriada sem migration) | `5e95d26` | 08/12/2026 | 🔀 só Beatys — verificar se a Rafinha precisa da migration |
+| Migration `get_booking_status` devolvendo `professional_whatsapp` | — (não existe: na Rafinha o campo vem da camada API, `api/my-bookings.ts` junta `pr.whatsapp`; o `5e95d26` da Beatys recria a função em SQL, redundante mas inofensivo — os dois sites devolvem o campo) | `5e95d26` | 08/12/2026 | ✅ equivalente |
 
 ## Divergências por desenho (não portar)
 
