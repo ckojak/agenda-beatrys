@@ -18,7 +18,7 @@ export const BRAND = {
   // o botão "Localização" fica escondido.
   mapsUrl: '',
   // Frase curta do topo (no lugar do nome repetido, que já está no cabeçalho).
-  heroPhrase: 'Cílios que valorizam o seu olhar',
+  heroPhrase: 'A vida é curta. Os cílios não precisam ser.',
   heroTitle: 'Agende em menos de 1 minuto',
 } as const;
 
