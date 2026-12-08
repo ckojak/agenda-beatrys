@@ -1,7 +1,7 @@
 # Roteiro de teste — Split 1:1 do Mercado Pago (sandbox)
 
 Branch: `split-mp`. **Nada aqui vai para produção antes do teste no preview.**
-O objetivo: o sinal cai direto na conta Mercado Pago da Beatriz; a taxa de
+O objetivo: o sinal cai direto na conta Mercado Pago da Beatrys; a taxa de
 serviço (se maior que zero) volta para a conta do administrador via
 `application_fee` (Pix) ou `marketplace_fee` (cartão, Checkout Pro).
 
@@ -23,7 +23,7 @@ serviço (se maior que zero) volta para a conta do administrador via
    `https://<preview>/api/mp/oauth-callback` em Developers → Suas aplicações →
    a aplicação → Redirect URIs. Sem isso o OAuth recusa o callback.
 4. **Usuários de teste (sandbox)** — Mercado Pago Developers → Usuários de teste:
-   - Um usuário **vendedor** (vai ser a "Beatriz" no teste)
+   - Um usuário **vendedor** (vai ser a "Beatrys" no teste)
    - Um usuário **comprador** (vai ser a cliente que paga)
    Anote os logins/senhas dos dois.
 5. **Taxa real — MODELO 50/50 (já configurada, NÃO zerar):**
@@ -123,7 +123,7 @@ serviço (se maior que zero) volta para a conta do administrador via
       Repassado no Financeiro sem clique)?
 - [ ] A redirect URI de **produção** (`https://agenda-beatriz.vercel.app/api/mp/oauth-callback`)
       foi cadastrada na aplicação do Mercado Pago?
-- [ ] A Beatriz conectou a conta **real** dela (não a de teste) em produção?
+- [ ] A Beatrys conectou a conta **real** dela (não a de teste) em produção?
 - [ ] O SQL foi aplicado no banco de produção (é o mesmo Neon do preview)?
 
 Só depois de todos os itens acima: merge da branch `split-mp` em `main`.

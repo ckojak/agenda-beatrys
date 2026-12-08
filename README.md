@@ -1,6 +1,6 @@
-# Beatriz Macedo — Site de Agendamento
+# Beatrys Macedo — Site de Agendamento
 
-Site de agendamento online para o estúdio de extensão de cílios da **Beatriz Macedo**
+Site de agendamento online para o estúdio de extensão de cílios da **Beatrys Macedo**
 .
 
 A cliente escolhe o serviço, o dia e o horário, informa nome e WhatsApp e paga
@@ -273,7 +273,7 @@ conta dele via `application_fee`/`marketplace_fee`.
 cd agenda-beatriz
 git init
 git add .
-git commit -m "Site de agendamento Beatriz Macedo"
+git commit -m "Site de agendamento Beatrys Macedo"
 # crie o repositório vazio no GitHub e:
 git remote add origin https://github.com/ckojak/agenda-beatriz.git
 git push -u origin main
@@ -360,11 +360,11 @@ npm run typecheck:api    # funções de /api
 
 ## O que ainda falta o dono providenciar
 
-- [x] **Tabela real de preços** da Beatriz — recebida 07/12 (imagem da tabela dela) e já aplicada no `seed.sql`: Volume Brasileiro R$ 140, Manutenção Brasileiro R$ 100, Volume Egípcio R$ 160, Manutenção Egípcio R$ 115, Mega Volume R$ 220 (sem manutenção), Design com Henna R$ 40. Durações são estimativas (120/90/150/90/180/45 min) — confirmar com ela e ajustar no painel admin.
+- [x] **Tabela real de preços** da Beatrys — recebida 07/12 (imagem da tabela dela) e já aplicada no `seed.sql`: Volume Brasileiro R$ 140, Manutenção Brasileiro R$ 100, Volume Egípcio R$ 160, Manutenção Egípcio R$ 115, Mega Volume R$ 220 (sem manutenção), Design com Henna R$ 40. Durações são estimativas (120/90/150/90/180/45 min) — confirmar com ela e ajustar no painel admin.
 - [ ] **Dias e horários reais de atendimento** — o seed usa seg–sáb 09:00–18:00
       e domingo fechado (placeholder). Confirmar e ajustar no painel admin.
 - [x] **De qual conta Mercado Pago vêm as chaves** — decidido 07/12: conta do
-      **Carlos** (a Beatriz não tem MP). O dinheiro cai na conta dele e ele
+      **Carlos** (a Beatrys não tem MP). O dinheiro cai na conta dele e ele
       repassa para ela; o checkout mostra o nome dele.
 - [ ] **Domínio** (opcional): hoje o site usa o domínio da Vercel
       (`*.vercel.app`). Um domínio próprio (ex.: `beatrizmacedo.com.br`) deixa o
