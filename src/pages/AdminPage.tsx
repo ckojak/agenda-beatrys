@@ -1,0 +1,4223 @@
+import { useEffect, useRef, useState } from 'react';
+import QRCode from 'qrcode';
+import Header from '../components/Header';
+import {
+  adminLogin,
+  adminLogout,
+  checkSession,
+  fetchAdminBusinessHours,
+  fetchAllProfessionals,
+  fetchAllServices,
+  fetchBookingsForDate,
+  fetchBookingsForRange,
+  fetchMpConnection,
+  fetchAnamneseBookings,
+  fetchAnamneseResponses,
+  fetchAnamneseTemplates,
+  fetchBlockedClients,
+  fetchCashClosures,
+  fetchCashMovements,
+  fetchClients,
+  fetchCommissions,
+  fetchFinanceSummary,
+  fetchLostClients,
+  fetchNoShowClients,
+  fetchRecurrences,
+  fetchRecurrenceOccurrences,
+  deleteAnamneseTemplate,
+  deleteCashMovement,
+  fetchPackageModels,
+  fetchPackagePurchases,
+  fetchReminders,
+  fetchServiceStockUsage,
+  fetchStockMovements,
+  fetchStockProducts,
+  blockClient,
+  deleteServiceStockUsage,
+  generateAnamneseLink,
+  cancelRecurrence,
+  createRecurrence,
+  importClients,
+  markPayout,
+  markReminderSent,
+  saveAnamneseTemplate,
+  saveBusinessHours,
+  saveCashClosure,
+  saveCashMovement,
+  savePackageModel,
+  saveProfessional,
+  saveService,
+  saveServiceStockUsage,
+  saveStockMovement,
+  saveStockProduct,
+  sellPackage,
+  setCommissionPaid,
+  unblockClient,
+  updateBooking,
+  type AnamneseBooking,
+  type AnamneseQuestion,
+  type AnamneseResponse,
+  type AnamneseTemplate,
+  type BlockedClient,
+  type BookingRow,
+  type BusinessHour,
+  type CashClosure,
+  type CashMovement,
+  type ClientRecord,
+  type Commission,
+  type FinanceSummary,
+  type LostClient,
+  type MpConnection,
+  type NoShowClient,
+  type PackageModel,
+  type PackagePurchase,
+  type Professional,
+  type Recurrence,
+  type ReminderItem,
+  type RemindersResponse,
+  type Service,
+  type ServiceStockUsage,
+  type StockMovement,
+  type StockProduct,
+} from '../lib/api';
+import { brl, formatDateLong, formatDuration, maskPhone, MONTHS_SHORT, toISODate, WEEKDAYS_FULL } from '../lib/format';
+import { clientsToCsv, parseClientsCsv, type ClientCsvInvalid, type ClientCsvRow } from '../lib/csv';
+import { fillReminderTemplate, whatsappReminderUrl, type ReminderKind } from '../config/reminders';
+import { AUTOMATION_PREREQUISITES, PLANNED_AUTOMATIONS } from '../config/whatsapp-automation';
+import { calcAmountNowCents, depositConfigOf } from '../config/deposit';
+
+type Tab = 'agenda' | 'services' | 'professionals' | 'hours' | 'finance' | 'payments' | 'automation' | 'packages' | 'stock' | 'anamnese' | 'recurrences' | 'caixa' | 'clientes';
+type Period = 'hoje' | 'semana' | 'mes' | 'mes_anterior' | 'personalizado';
+
+// Abas de uso diário, sempre visíveis na barra; o restante fica no menu "⋮ Mais opções".
+const VISIBLE_TABS: [Tab, string][] = [
+  ['agenda', 'Agenda'],
+  ['services', 'Serviços'],
+  ['clientes', 'Clientes'],
+  ['finance', 'Financeiro'],
+  ['caixa', 'Caixa'],
+];
+const MORE_TABS: [Tab, string][] = [
+  ['packages', 'Pacotes'],
+  ['stock', 'Estoque'],
+  ['anamnese', 'Anamnese'],
+  ['recurrences', 'Recorrências'],
+  ['professionals', 'Profissionais'],
+  ['hours', 'Horários'],
+  ['automation', 'Automação de WhatsApp'],
+  ['payments', 'Pagamentos'],
+];
+
+const STATUS_LABEL: Record<string, { label: string; cls: string }> = {
+  pending: { label: 'Aguardando sinal', cls: 'bg-amber-100 text-amber-800' },
+  confirmed: { label: 'Confirmado', cls: 'bg-green-100 text-green-800' },
+  completed: { label: 'Concluído', cls: 'bg-emerald-100 text-emerald-800' },
+  cancelled: { label: 'Cancelado', cls: 'bg-red-100 text-red-700' },
+  expired: { label: 'Expirado', cls: 'bg-stone-200 text-stone-600' },
+  no_show: { label: 'Não compareceu', cls: 'bg-stone-200 text-stone-600' },
+};
+
+/** Preço do serviço no momento do agendamento. Vem do banco quando
+ *  disponível; o fallback (sinal × 2) só vale para o modelo antigo, em que
+ *  o sinal era sempre 50% — com pagamento integral, o sinal JÁ é o preço. */
+const priceOf = (b: BookingRow) => b.service_price_cents ?? b.deposit_amount_cents * 2;
+
+const isoOf = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** 'YYYY-MM-DD' (ou timestamp ISO) -> 'DD/MM/YYYY'. O banco devolve colunas
+ *  `date` como timestamp ('1990-02-06T00:00:00.000Z'); sem o slice, o
+ *  'T00:00:00.000Z' ia parar no meio da data exibida. */
+const brDate = (iso: string) => iso.slice(0, 10).split('-').reverse().join('/');
+
+/** Limites do período (datas locais, America/Sao_Paulo no navegador). */
+function periodBounds(period: Period, customFrom: string, customTo: string): [string, string] {
+  const now = new Date();
+  if (period === 'hoje') return [isoOf(now), isoOf(now)];
+  if (period === 'semana') {
+    const dow = (now.getDay() + 6) % 7; // segunda = 0
+    const mon = new Date(now);
+    mon.setDate(now.getDate() - dow);
+    const sun = new Date(mon);
+    sun.setDate(mon.getDate() + 6);
+    return [isoOf(mon), isoOf(sun)];
+  }
+  if (period === 'mes_anterior') {
+    const first = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const last = new Date(now.getFullYear(), now.getMonth(), 0);
+    return [isoOf(first), isoOf(last)];
+  }
+  if (period === 'personalizado' && /^\d{4}-\d{2}-\d{2}$/.test(customFrom) && /^\d{4}-\d{2}-\d{2}$/.test(customTo)) {
+    return customFrom <= customTo ? [customFrom, customTo] : [customTo, customFrom];
+  }
+  const first = new Date(now.getFullYear(), now.getMonth(), 1);
+  const last = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+  return [isoOf(first), isoOf(last)];
+}
+
+export default function AdminPage() {
+  const [authed, setAuthed] = useState<boolean | null>(null);
+  const [password, setPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [loggingIn, setLoggingIn] = useState(false);
+
+  const [tab, setTab] = useState<Tab>('agenda');
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreTabLabel = MORE_TABS.find(([key]) => key === tab)?.[1];
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const [dayISO, setDayISO] = useState(toISODate(new Date()));
+  const [dayBookings, setDayBookings] = useState<BookingRow[]>([]);
+  const [loadingDay, setLoadingDay] = useState(false);
+
+  const [services, setServices] = useState<Service[]>([]);
+  // true quando o SQL de depósito foi aplicado (aí a seção de sinal do
+  // formulário de serviço pode ser editada).
+  const [depositConfigAvailable, setDepositConfigAvailable] = useState(false);
+  const [editingService, setEditingService] = useState<Partial<Service> | null>(null);
+  const [serviceForm, setServiceForm] = useState({
+    name: '', description: '', price: '', duration: '', is_active: true, professional_id: '',
+    deposit_type: 'percent' as 'percent' | 'fixed', deposit_percent: '50', deposit_fixed: '',
+    allow_full_payment: false,
+  });
+
+  const [professionals, setProfessionals] = useState<Professional[]>([]);
+  const [editingProfessional, setEditingProfessional] = useState<Partial<Professional> | null>(null);
+  const [professionalForm, setProfessionalForm] = useState({ name: '', title: '', active: true, sort_order: '', commission_rate: '', whatsapp: '' });
+  const [professionalFilter, setProfessionalFilter] = useState('');
+
+  const [hours, setHours] = useState<BusinessHour[]>([]);
+
+  // Pacotes de sessões.
+  const [packageModels, setPackageModels] = useState<PackageModel[]>([]);
+  const [packagePurchases, setPackagePurchases] = useState<PackagePurchase[]>([]);
+  const [packagesAvailable, setPackagesAvailable] = useState(false);
+  const [packagesError, setPackagesError] = useState('');
+  const [editingModel, setEditingModel] = useState<Partial<PackageModel> | null>(null);
+  const [modelForm, setModelForm] = useState({
+    name: '', description: '', service_id: '', sessions_total: '', price: '', is_active: true,
+  });
+  const [sellingPackage, setSellingPackage] = useState(false);
+  const [saleForm, setSaleForm] = useState({
+    package_model_id: '', customer_name: '', customer_phone: '', price_paid: '',
+  });
+
+  // Estoque.
+  const [stockProducts, setStockProducts] = useState<StockProduct[]>([]);
+  const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
+  const [stockUsage, setStockUsage] = useState<ServiceStockUsage[]>([]);
+  const [stockAvailable, setStockAvailable] = useState(false);
+  const [stockError, setStockError] = useState('');
+  const [editingProduct, setEditingProduct] = useState<Partial<StockProduct> | null>(null);
+  const [productForm, setProductForm] = useState({
+    name: '', unit: 'un', quantity: '', min_quantity: '', cost: '', is_active: true,
+  });
+  const [movementForm, setMovementForm] = useState({
+    product_id: '', kind: 'in' as 'in' | 'out' | 'adjust', quantity: '', reason: '',
+  });
+  const [usageForm, setUsageForm] = useState({
+    service_id: '', product_id: '', quantity_per_service: '',
+  });
+
+  // Anamnese digital.
+  const [anamneseTemplates, setAnamneseTemplates] = useState<AnamneseTemplate[]>([]);
+  const [anamneseResponses, setAnamneseResponses] = useState<AnamneseResponse[]>([]);
+  const [anamneseBookings, setAnamneseBookings] = useState<AnamneseBooking[]>([]);
+  const [anamneseAvailable, setAnamneseAvailable] = useState(false);
+  const [anamneseError, setAnamneseError] = useState('');
+  const [editingTemplate, setEditingTemplate] = useState<Partial<AnamneseTemplate> | null>(null);
+  const [templateForm, setTemplateForm] = useState({
+    name: '', is_default: false, questions: [] as AnamneseQuestion[],
+  });
+  const [anamneseLinks, setAnamneseLinks] = useState<Record<string, string>>({});
+  const [expandedResponse, setExpandedResponse] = useState<string | null>(null);
+
+  // Recorrências.
+  const [recurrences, setRecurrences] = useState<Recurrence[]>([]);
+  const [recurrencesAvailable, setRecurrencesAvailable] = useState(false);
+  const [recurrencesError, setRecurrencesError] = useState('');
+  const [creatingRecurrence, setCreatingRecurrence] = useState(false);
+  const [recurrenceForm, setRecurrenceForm] = useState({
+    service_id: '', professional_id: '', customer_name: '', customer_phone: '',
+    frequency: 'weekly' as 'weekly' | 'biweekly' | 'monthly',
+    occurrences: '', start_date: '', start_time: '', payment_method: 'pix' as 'pix' | 'card',
+  });
+  const [recurrenceResult, setRecurrenceResult] = useState<{
+    created: { date: string; time: string }[];
+    skipped: { date: string; reason: string }[];
+  } | null>(null);
+  const [expandedRecurrence, setExpandedRecurrence] = useState<string | null>(null);
+  const [recurrenceOccurrences, setRecurrenceOccurrences] = useState<BookingRow[]>([]);
+
+  // Financeiro completo: caixa, comissões, fechamento.
+  const [financeAvailable, setFinanceAvailable] = useState(false);
+  const [financeError, setFinanceError] = useState('');
+  const [financeSummary, setFinanceSummary] = useState<FinanceSummary | null>(null);
+  const [cashMovements, setCashMovements] = useState<CashMovement[]>([]);
+  const [commissions, setCommissions] = useState<Commission[]>([]);
+  const [cashClosures, setCashClosures] = useState<CashClosure[]>([]);
+  const [cashPeriod, setCashPeriod] = useState<Period>('mes');
+  const [cashFrom, setCashFrom] = useState('');
+  const [cashTo, setCashTo] = useState('');
+  const [cashCustomFrom, setCashCustomFrom] = useState('');
+  const [cashCustomTo, setCashCustomTo] = useState('');
+  const [creatingCashMovement, setCreatingCashMovement] = useState(false);
+  const [cashMovementForm, setCashMovementForm] = useState({
+    kind: 'in' as 'in' | 'out',
+    category: 'Venda de produto',
+    description: '',
+    amount: '',
+    movement_date: '',
+    payment_method: 'cash' as 'pix' | 'card' | 'cash',
+    professional_id: '',
+  });
+  const [closureForm, setClosureForm] = useState({ counted: '', note: '' });
+  const [lastClosure, setLastClosure] = useState<{ expected: number; difference: number } | null>(null);
+
+  // Clientes: bloqueio, faltosos, perdidos, QR da página pública.
+  const [blockedClients, setBlockedClients] = useState<BlockedClient[]>([]);
+  const [blockedAvailable, setBlockedAvailable] = useState(false);
+  const [blockedError, setBlockedError] = useState('');
+  const [noShowClients, setNoShowClients] = useState<NoShowClient[]>([]);
+  const [lostClients, setLostClients] = useState<LostClient[]>([]);
+  const [clientDays, setClientDays] = useState(60);
+  const [blockForm, setBlockForm] = useState({ customer_name: '', customer_phone: '', reason: '' });
+  const [qrDataUrl, setQrDataUrl] = useState('');
+
+  // Clientes cadastradas: lista, importação e exportação CSV.
+  const [registeredClients, setRegisteredClients] = useState<ClientRecord[]>([]);
+  const [clientsAvailable, setClientsAvailable] = useState(false);
+  const [clientsError, setClientsError] = useState('');
+  const [clientSearch, setClientSearch] = useState('');
+  const [importPreview, setImportPreview] = useState<null | {
+    fileName: string;
+    total: number;
+    newRows: ClientCsvRow[];
+    duplicates: number;
+    invalid: ClientCsvInvalid[];
+  }>(null);
+  const [importing, setImporting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [period, setPeriod] = useState<Period>('mes');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+  const [rangeFrom, setRangeFrom] = useState('');
+  const [rangeTo, setRangeTo] = useState('');
+  const [rangeBookings, setRangeBookings] = useState<BookingRow[]>([]);
+  const [loadingRange, setLoadingRange] = useState(false);
+  const [reminders, setReminders] = useState<RemindersResponse | null>(null);
+  const [reminderSending, setReminderSending] = useState('');
+  const [payoutSaving, setPayoutSaving] = useState('');
+  const [payoutError, setPayoutError] = useState('');
+
+  // Mercado Pago da vendedora (Split 1:1) — só status, nunca tokens.
+  const [mpStatus, setMpStatus] = useState<MpConnection | null>(null);
+
+  useEffect(() => {
+    checkSession().then(setAuthed).catch(() => setAuthed(false));
+  }, []);
+
+  useEffect(() => {
+    if (!authed) return;
+    loadDay(dayISO);
+    loadServices();
+    loadProfessionals();
+    loadHours();
+    loadPackages();
+    loadStock();
+    loadAnamnese();
+    loadRecurrences();
+    loadClients(clientDays);
+    applyCashPeriod('mes');
+    applyPeriod('mes');
+    loadReminders();
+    fetchMpConnection().then(setMpStatus).catch(() => setMpStatus(null));
+    // Volta do OAuth: ?tab=pagamentos&mp=conectado|erro|erro_config|erro_vinculo|erro_profissional
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('tab') === 'pagamentos') setTab('payments');
+    const mp = params.get('mp');
+    if (mp === 'conectado') setNotice('Mercado Pago conectado! Os próximos sinais dessa profissional caem direto na conta dela.');
+    else if (mp === 'erro_config') setError('Faltam as variáveis MP_APP_CLIENT_ID e MP_APP_CLIENT_SECRET na Vercel.');
+    else if (mp === 'erro_vinculo') setError('Esta conta Mercado Pago já está vinculada a outra profissional. Cada profissional usa a própria conta.');
+    else if (mp === 'erro_profissional') setError('Profissional inválida para conectar o Mercado Pago.');
+    else if (mp === 'erro') setError('Não foi possível conectar o Mercado Pago. Tente de novo.');
+    if (mp) window.history.replaceState(null, '', window.location.pathname);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authed]);
+
+  async function loadDay(iso: string) {
+    setLoadingDay(true);
+    setError('');
+    try {
+      setDayBookings(await fetchBookingsForDate(iso));
+    } catch (err: any) {
+      if (err?.status === 401) setAuthed(false);
+      else setError(err?.message || 'Erro ao carregar a agenda');
+    } finally {
+      setLoadingDay(false);
+    }
+  }
+
+  async function loadProfessionals() {
+    try {
+      setProfessionals(await fetchAllProfessionals());
+    } catch (err: any) {
+      if (err?.status === 401) setAuthed(false);
+    }
+  }
+
+  async function loadServices() {
+    try {
+      const { services, deposit_config_available } = await fetchAllServices();
+      setServices(services);
+      setDepositConfigAvailable(deposit_config_available);
+    } catch (err: any) {
+      if (err?.status === 401) setAuthed(false);
+    }
+  }
+
+  async function loadHours() {
+    try {
+      setHours(await fetchAdminBusinessHours());
+    } catch (err: any) {
+      if (err?.status === 401) setAuthed(false);
+    }
+  }
+
+  async function loadPackages() {
+    try {
+      const [modelsRes, purchasesRes] = await Promise.all([
+        fetchPackageModels(),
+        fetchPackagePurchases(),
+      ]);
+      setPackageModels(modelsRes.models);
+      setPackagePurchases(purchasesRes.purchases);
+      setPackagesAvailable(modelsRes.available);
+      setPackagesError(modelsRes.available ? '' : modelsRes.error || '');
+    } catch (err: any) {
+      if (err?.status === 401) setAuthed(false);
+    }
+  }
+
+  async function loadStock() {
+    try {
+      const [productsRes, movements, usage] = await Promise.all([
+        fetchStockProducts(),
+        fetchStockMovements(),
+        fetchServiceStockUsage(),
+      ]);
+      setStockProducts(productsRes.products);
+      setStockMovements(movements);
+      setStockUsage(usage);
+      setStockAvailable(productsRes.available);
+      setStockError(productsRes.available ? '' : productsRes.error || '');
+    } catch (err: any) {
+      if (err?.status === 401) setAuthed(false);
+    }
+  }
+
+  async function loadAnamnese() {
+    try {
+      const [templatesRes, responses, bookings] = await Promise.all([
+        fetchAnamneseTemplates(),
+        fetchAnamneseResponses(),
+        fetchAnamneseBookings(),
+      ]);
+      setAnamneseTemplates(templatesRes.templates);
+      setAnamneseResponses(responses);
+      setAnamneseBookings(bookings);
+      setAnamneseAvailable(templatesRes.available);
+      setAnamneseError(templatesRes.available ? '' : templatesRes.error || '');
+    } catch (err: any) {
+      if (err?.status === 401) setAuthed(false);
+    }
+  }
+
+  async function loadRecurrences() {
+    try {
+      const res = await fetchRecurrences();
+      setRecurrences(res.recurrences);
+      setRecurrencesAvailable(res.available);
+      setRecurrencesError(res.available ? '' : res.error || '');
+    } catch (err: any) {
+      if (err?.status === 401) setAuthed(false);
+    }
+  }
+
+  async function loadClients(days: number) {
+    try {
+      const [blockedRes, noshow, lost, clientsRes] = await Promise.all([
+        fetchBlockedClients(),
+        fetchNoShowClients(days),
+        fetchLostClients(days),
+        fetchClients(),
+      ]);
+      setBlockedClients(blockedRes.blocked);
+      setBlockedAvailable(blockedRes.available);
+      setBlockedError(blockedRes.available ? '' : blockedRes.error || '');
+      setNoShowClients(noshow);
+      setLostClients(lost);
+      setRegisteredClients(clientsRes.clients);
+      setClientsAvailable(clientsRes.available);
+      setClientsError(clientsRes.available ? '' : clientsRes.error || '');
+    } catch (err: any) {
+      if (err?.status === 401) setAuthed(false);
+    }
+  }
+
+  // QR da página pública (gerado no navegador, sem servidor).
+  useEffect(() => {
+    if (tab !== 'clientes' || qrDataUrl) return;
+    QRCode.toDataURL(window.location.origin, { width: 256, margin: 1 })
+      .then((url) => setQrDataUrl(url))
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+
+  async function loadFinance(from: string, to: string) {
+    try {
+      const [summaryRes, movements, commissionsList, closures] = await Promise.all([
+        fetchFinanceSummary(from, to),
+        fetchCashMovements(from, to),
+        fetchCommissions(from, to),
+        fetchCashClosures(),
+      ]);
+      setFinanceSummary(summaryRes.summary);
+      setCashMovements(movements);
+      setCommissions(commissionsList);
+      setCashClosures(closures);
+      setFinanceAvailable(summaryRes.available);
+      setFinanceError(summaryRes.available ? '' : summaryRes.error || '');
+    } catch (err: any) {
+      if (err?.status === 401) setAuthed(false);
+    }
+  }
+
+  function applyCashPeriod(next: Period, from?: string, to?: string) {
+    const [f, t] = periodBounds(next, from ?? cashCustomFrom, to ?? cashCustomTo);
+    setCashPeriod(next);
+    setCashFrom(f);
+    setCashTo(t);
+    loadFinance(f, t);
+  }
+
+  async function loadRange(from: string, to: string) {
+    setLoadingRange(true);
+    try {
+      setRangeBookings(await fetchBookingsForRange(from, to));
+    } catch (err: any) {
+      if (err?.status === 401) setAuthed(false);
+    } finally {
+      setLoadingRange(false);
+    }
+  }
+
+  function applyPeriod(next: Period, from?: string, to?: string) {
+    const [f, t] = periodBounds(next, from ?? customFrom, to ?? customTo);
+    setPeriod(next);
+    setRangeFrom(f);
+    setRangeTo(t);
+    loadRange(f, t);
+  }
+
+  async function loadReminders() {
+    try {
+      setReminders(await fetchReminders());
+    } catch {
+      setReminders(null);
+    }
+  }
+
+  // Recarrega todos os dados do painel (a agenda não se atualiza sozinha:
+  // reserva criada em outra aba só aparece com refresh manual).
+  async function reloadAll() {
+    setError('');
+    await Promise.all([
+      loadDay(dayISO),
+      loadServices(),
+      loadProfessionals(),
+      loadHours(),
+      loadPackages(),
+      loadStock(),
+      loadAnamnese(),
+      loadRecurrences(),
+      loadClients(clientDays),
+      cashFrom && cashTo ? loadFinance(cashFrom, cashTo) : Promise.resolve(),
+      rangeFrom && rangeTo ? loadRange(rangeFrom, rangeTo) : Promise.resolve(),
+      loadReminders(),
+    ]);
+    flash('Dados atualizados.');
+  }
+
+  // --- pacotes ---------------------------------------------------------------
+  function openModelForm(m?: PackageModel) {
+    if (m) {
+      setEditingModel(m);
+      setModelForm({
+        name: m.name,
+        description: m.description || '',
+        service_id: m.service_id,
+        sessions_total: String(m.sessions_total),
+        price: (m.price_cents / 100).toFixed(2).replace('.', ','),
+        is_active: m.is_active,
+      });
+    } else {
+      setEditingModel({});
+      setModelForm({
+        name: '',
+        description: '',
+        service_id: services.find((s) => s.is_active)?.id ?? '',
+        sessions_total: '',
+        price: '',
+        is_active: true,
+      });
+    }
+  }
+
+  async function submitModelForm(e: React.FormEvent) {
+    e.preventDefault();
+    const sessions = Number(modelForm.sessions_total);
+    const priceCents = Math.round(Number(modelForm.price.replace(',', '.')) * 100);
+    if (!modelForm.name.trim()) return setError('Informe o nome do pacote');
+    if (!modelForm.service_id) return setError('Escolha o serviço do pacote');
+    if (!Number.isInteger(sessions) || sessions <= 0) return setError('Número de sessões inválido');
+    if (!Number.isFinite(priceCents) || priceCents <= 0) return setError('Preço inválido');
+    try {
+      await savePackageModel({
+        id: editingModel?.id,
+        name: modelForm.name.trim(),
+        description: modelForm.description.trim() || null,
+        service_id: modelForm.service_id,
+        sessions_total: sessions,
+        price_cents: priceCents,
+        is_active: modelForm.is_active,
+      });
+      setEditingModel(null);
+      flash('Pacote salvo.');
+      loadPackages();
+    } catch (err: any) {
+      setError(err?.message || 'Erro ao salvar pacote');
+    }
+  }
+
+  async function submitSaleForm(e: React.FormEvent) {
+    e.preventDefault();
+    const phone = saleForm.customer_phone.replace(/\D/g, '');
+    if (!saleForm.package_model_id) return setError('Escolha o pacote');
+    if (!saleForm.customer_name.trim()) return setError('Informe o nome da cliente');
+    if (phone.length < 10 || phone.length > 11) return setError('Informe um WhatsApp válido com DDD');
+    const pricePaid = saleForm.price_paid.trim()
+      ? Math.round(Number(saleForm.price_paid.replace(',', '.')) * 100)
+      : undefined;
+    if (pricePaid !== undefined && (!Number.isFinite(pricePaid) || pricePaid < 0)) {
+      return setError('Valor pago inválido');
+    }
+    try {
+      await sellPackage({
+        package_model_id: saleForm.package_model_id,
+        customer_name: saleForm.customer_name.trim(),
+        customer_phone: phone,
+        price_paid_cents: pricePaid,
+      });
+      setSellingPackage(false);
+      setSaleForm({ package_model_id: '', customer_name: '', customer_phone: '', price_paid: '' });
+      flash('Pacote vendido.');
+      loadPackages();
+    } catch (err: any) {
+      setError(err?.message || 'Erro ao vender pacote');
+    }
+  }
+
+  // --- estoque ---------------------------------------------------------------
+  function openProductForm(p?: StockProduct) {
+    if (p) {
+      setEditingProduct(p);
+      setProductForm({
+        name: p.name,
+        unit: p.unit,
+        quantity: String(p.quantity),
+        min_quantity: String(p.min_quantity),
+        cost: p.cost_cents === null ? '' : (p.cost_cents / 100).toFixed(2).replace('.', ','),
+        is_active: p.is_active,
+      });
+    } else {
+      setEditingProduct({});
+      setProductForm({ name: '', unit: 'un', quantity: '0', min_quantity: '0', cost: '', is_active: true });
+    }
+  }
+
+  async function submitProductForm(e: React.FormEvent) {
+    e.preventDefault();
+    const quantity = Number(productForm.quantity.replace(',', '.'));
+    const minQuantity = Number(productForm.min_quantity.replace(',', '.'));
+    const costCents = productForm.cost.trim()
+      ? Math.round(Number(productForm.cost.replace(',', '.')) * 100)
+      : null;
+    if (!productForm.name.trim()) return setError('Informe o nome do produto');
+    if (!Number.isFinite(quantity) || quantity < 0) return setError('Quantidade inválida');
+    if (!Number.isFinite(minQuantity) || minQuantity < 0) return setError('Quantidade mínima inválida');
+    if (costCents !== null && (!Number.isFinite(costCents) || costCents < 0)) {
+      return setError('Custo inválido');
+    }
+    try {
+      await saveStockProduct({
+        id: editingProduct?.id,
+        name: productForm.name.trim(),
+        unit: productForm.unit.trim() || 'un',
+        quantity,
+        min_quantity: minQuantity,
+        cost_cents: costCents,
+        is_active: productForm.is_active,
+      });
+      setEditingProduct(null);
+      flash('Produto salvo.');
+      loadStock();
+    } catch (err: any) {
+      setError(err?.message || 'Erro ao salvar produto');
+    }
+  }
+
+  async function submitMovementForm(e: React.FormEvent) {
+    e.preventDefault();
+    const quantity = Number(movementForm.quantity.replace(',', '.'));
+    if (!movementForm.product_id) return setError('Escolha o produto');
+    if (!Number.isFinite(quantity) || quantity <= 0) return setError('Quantidade inválida');
+    try {
+      await saveStockMovement({
+        product_id: movementForm.product_id,
+        kind: movementForm.kind,
+        quantity,
+        reason: movementForm.reason.trim() || undefined,
+      });
+      setMovementForm({ product_id: '', kind: 'in', quantity: '', reason: '' });
+      flash('Movimentação registrada.');
+      loadStock();
+    } catch (err: any) {
+      setError(err?.message || 'Erro ao movimentar estoque');
+    }
+  }
+
+  async function submitUsageForm(e: React.FormEvent) {
+    e.preventDefault();
+    const qty = Number(usageForm.quantity_per_service.replace(',', '.'));
+    if (!usageForm.service_id) return setError('Escolha o serviço');
+    if (!usageForm.product_id) return setError('Escolha o produto');
+    if (!Number.isFinite(qty) || qty <= 0) return setError('Quantidade por atendimento inválida');
+    try {
+      await saveServiceStockUsage({
+        service_id: usageForm.service_id,
+        product_id: usageForm.product_id,
+        quantity_per_service: qty,
+      });
+      setUsageForm({ service_id: '', product_id: '', quantity_per_service: '' });
+      flash('Consumo por serviço salvo.');
+      loadStock();
+    } catch (err: any) {
+      setError(err?.message || 'Erro ao salvar consumo');
+    }
+  }
+
+  async function removeUsage(serviceId: string, productId: string) {
+    if (!window.confirm('Remover este consumo do serviço?')) return;
+    try {
+      await deleteServiceStockUsage(serviceId, productId);
+      flash('Consumo removido.');
+      loadStock();
+    } catch (err: any) {
+      setError(err?.message || 'Erro ao remover consumo');
+    }
+  }
+
+  // --- anamnese --------------------------------------------------------------
+  function openTemplateForm(t?: AnamneseTemplate) {
+    if (t) {
+      setEditingTemplate(t);
+      setTemplateForm({
+        name: t.name,
+        is_default: t.is_default,
+        questions: t.questions.map((q) => ({ ...q })),
+      });
+    } else {
+      setEditingTemplate({});
+      setTemplateForm({
+        name: '',
+        is_default: anamneseTemplates.length === 0,
+        questions: [
+          { id: 'q1', label: '', type: 'textarea', required: false },
+        ],
+      });
+    }
+  }
+
+  function updateTemplateQuestion(index: number, patch: Partial<AnamneseQuestion>) {
+    setTemplateForm((prev) => ({
+      ...prev,
+      questions: prev.questions.map((q, i) => (i === index ? { ...q, ...patch } : q)),
+    }));
+  }
+
+  function addTemplateQuestion() {
+    setTemplateForm((prev) => ({
+      ...prev,
+      questions: [
+        ...prev.questions,
+        { id: `q${prev.questions.length + 1}`, label: '', type: 'textarea' as const, required: false },
+      ],
+    }));
+  }
+
+  function removeTemplateQuestion(index: number) {
+    setTemplateForm((prev) => ({
+      ...prev,
+      questions: prev.questions.filter((_, i) => i !== index),
+    }));
+  }
+
+  async function submitTemplateForm(e: React.FormEvent) {
+    e.preventDefault();
+    if (!templateForm.name.trim()) return setError('Informe o nome do modelo');
+    if (templateForm.questions.length === 0) return setError('Adicione pelo menos 1 pergunta');
+    if (templateForm.questions.some((q) => !q.label.trim())) {
+      return setError('Toda pergunta precisa de um texto');
+    }
+    try {
+      await saveAnamneseTemplate({
+        id: editingTemplate?.id,
+        name: templateForm.name.trim(),
+        is_default: templateForm.is_default,
+        questions: templateForm.questions.map((q, i) => ({
+          ...q,
+          id: q.id || `q${i + 1}`,
+          label: q.label.trim(),
+        })),
+      });
+      setEditingTemplate(null);
+      flash('Modelo de anamnese salvo.');
+      loadAnamnese();
+    } catch (err: any) {
+      setError(err?.message || 'Erro ao salvar modelo');
+    }
+  }
+
+  async function removeTemplate(id: string) {
+    if (!window.confirm('Apagar este modelo de anamnese?')) return;
+    try {
+      await deleteAnamneseTemplate(id);
+      flash('Modelo apagado.');
+      loadAnamnese();
+    } catch (err: any) {
+      setError(err?.message || 'Erro ao apagar modelo');
+    }
+  }
+
+  async function handleGenerateLink(booking: AnamneseBooking) {
+    try {
+      const { url } = await generateAnamneseLink(booking.id);
+      setAnamneseLinks((prev) => ({ ...prev, [booking.id]: url }));
+      flash('Link gerado.');
+    } catch (err: any) {
+      setError(err?.message || 'Erro ao gerar link');
+    }
+  }
+
+  function anamneseWhatsAppUrl(booking: AnamneseBooking, url: string) {
+    const text = `Olá, ${booking.customer_name}! Antes do seu atendimento de ${booking.service_name} no dia ${booking.booking_date} às ${booking.start_time.slice(0, 5)}, preencha sua anamnese aqui: ${url}`;
+    return `https://wa.me/55${booking.customer_phone}?text=${encodeURIComponent(text)}`;
+  }
+
+  // --- recorrências ----------------------------------------------------------
+  async function submitRecurrenceForm(e: React.FormEvent) {
+    e.preventDefault();
+    const phone = recurrenceForm.customer_phone.replace(/\D/g, '');
+    const occurrences = Number(recurrenceForm.occurrences);
+    if (!recurrenceForm.service_id) return setError('Escolha o serviço');
+    if (recurrenceForm.customer_name.trim().length < 2) return setError('Informe o nome da cliente');
+    if (phone.length < 10 || phone.length > 11) return setError('Informe um WhatsApp válido com DDD');
+    if (!Number.isInteger(occurrences) || occurrences < 2 || occurrences > 52) {
+      return setError('Número de sessões inválido (2 a 52)');
+    }
+    if (!recurrenceForm.start_date) return setError('Informe a data da primeira sessão');
+    if (!recurrenceForm.start_time) return setError('Informe o horário');
+    try {
+      const result = await createRecurrence({
+        service_id: recurrenceForm.service_id,
+        professional_id: recurrenceForm.professional_id || undefined,
+        customer_name: recurrenceForm.customer_name.trim(),
+        customer_phone: phone,
+        frequency: recurrenceForm.frequency,
+        occurrences,
+        start_date: recurrenceForm.start_date,
+        start_time: recurrenceForm.start_time,
+        payment_method: recurrenceForm.payment_method,
+      });
+      setRecurrenceResult({ created: result.created, skipped: result.skipped });
+      setCreatingRecurrence(false);
+      setRecurrenceForm({
+        service_id: '', professional_id: '', customer_name: '', customer_phone: '',
+        frequency: 'weekly', occurrences: '', start_date: '', start_time: '', payment_method: 'pix',
+      });
+      flash(`Série criada: ${result.created.length} sessões agendadas.`);
+      loadRecurrences();
+    } catch (err: any) {
+      setError(err?.message || 'Erro ao criar recorrência');
+    }
+  }
+
+  async function toggleRecurrenceOccurrences(id: string) {
+    if (expandedRecurrence === id) {
+      setExpandedRecurrence(null);
+      return;
+    }
+    try {
+      const rows = await fetchRecurrenceOccurrences(id);
+      setRecurrenceOccurrences(rows);
+      setExpandedRecurrence(id);
+    } catch (err: any) {
+      setError(err?.message || 'Erro ao carregar ocorrências');
+    }
+  }
+
+  async function handleCancelRecurrence(id: string) {
+    if (!window.confirm('Cancelar esta série? As sessões pendentes futuras serão canceladas. As confirmadas (sinal pago) ficam.')) return;
+    try {
+      const { cancelled } = await cancelRecurrence(id);
+      flash(`Série cancelada (${cancelled} sessões pendentes canceladas).`);
+      loadRecurrences();
+    } catch (err: any) {
+      setError(err?.message || 'Erro ao cancelar série');
+    }
+  }
+
+  // --- clientes (bloqueio) ---------------------------------------------------
+  async function submitBlockForm(e: React.FormEvent) {
+    e.preventDefault();
+    const phone = blockForm.customer_phone.replace(/\D/g, '');
+    if (blockForm.customer_name.trim().length < 2) return setError('Informe o nome da cliente');
+    if (phone.length < 10 || phone.length > 11) return setError('Informe um WhatsApp válido com DDD');
+    try {
+      await blockClient({
+        customer_phone: phone,
+        customer_name: blockForm.customer_name.trim(),
+        reason: blockForm.reason.trim() || undefined,
+      });
+      setBlockForm({ customer_name: '', customer_phone: '', reason: '' });
+      flash('Cliente bloqueada para agendamento online.');
+      loadClients(clientDays);
+    } catch (err: any) {
+      setError(err?.message || 'Erro ao bloquear cliente');
+    }
+  }
+
+  async function handleUnblock(id: string, name: string) {
+    if (!window.confirm(`Desbloquear ${name}? Ela volta a poder agendar pelo site.`)) return;
+    try {
+      await unblockClient(id);
+      flash('Cliente desbloqueada.');
+      loadClients(clientDays);
+    } catch (err: any) {
+      setError(err?.message || 'Erro ao desbloquear cliente');
+    }
+  }
+
+  // --- clientes cadastradas: importar/exportar CSV (formato Agenda Ágil) ---
+  const registeredPhones = new Set(registeredClients.map((c) => c.phone));
+  const filteredClients = registeredClients.filter((c) => {
+    const q = clientSearch.trim().toLowerCase();
+    if (!q) return true;
+    const digits = q.replace(/\D/g, '');
+    return (
+      c.name.toLowerCase().includes(q) ||
+      (digits.length >= 3 && c.phone.includes(digits))
+    );
+  });
+
+  async function handleImportFile(file: File) {
+    setError('');
+    try {
+      const text = await file.text();
+      const { rows, invalid, totalLines } = parseClientsCsv(text);
+      const seen = new Set<string>();
+      const newRows: ClientCsvRow[] = [];
+      let duplicates = 0;
+      for (const r of rows) {
+        if (registeredPhones.has(r.phone) || seen.has(r.phone)) {
+          duplicates++;
+          continue;
+        }
+        seen.add(r.phone);
+        newRows.push(r);
+      }
+      setImportPreview({ fileName: file.name, total: totalLines, newRows, duplicates, invalid });
+    } catch {
+      setError('Não consegui ler esse arquivo — envie um CSV exportado do Agenda Ágil.');
+    }
+  }
+
+  async function confirmImport() {
+    if (!importPreview || importing) return;
+    setImporting(true);
+    setError('');
+    try {
+      const res = await importClients(importPreview.newRows);
+      flash(
+        `${res.inserted} cliente(s) importada(s)` +
+          (res.skipped > 0 ? `, ${res.skipped} já cadastrada(s)` : '') +
+          (res.invalid.length > 0 ? `, ${res.invalid.length} inválida(s)` : '') +
+          '.',
+      );
+      setImportPreview(null);
+      loadClients(clientDays);
+    } catch (err: any) {
+      setError(err?.message || 'Erro ao importar clientes');
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  function handleExport() {
+    if (filteredClients.length === 0) return setError('Nenhuma cliente para exportar');
+    const rows: (ClientCsvRow & { id: string })[] = filteredClients.map((c) => ({
+      id: c.id,
+      name: c.name,
+      phone: c.phone,
+      email: c.email ?? '',
+      birthday: c.birthday,
+      status: c.status,
+      total_bookings: c.total_bookings,
+      registered_at: c.created_at.slice(0, 10),
+    }));
+    const blob = new Blob([clientsToCsv(rows)], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'clientes.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function lostClientWhatsAppUrl(c: LostClient) {
+    const text = `Olá, ${c.customer_name}! Sentimos sua falta no estúdio — sua última visita foi em ${brDate(c.last_date)} (${c.last_service}). Que tal agendar um horário? ${window.location.origin}`;
+    return `https://wa.me/55${c.customer_phone}?text=${encodeURIComponent(text)}`;
+  }
+
+  // --- financeiro completo (caixa) -------------------------------------------
+  async function submitCashMovementForm(e: React.FormEvent) {
+    e.preventDefault();
+    const amountCents = Math.round(Number(cashMovementForm.amount.replace(',', '.')) * 100);
+    if (!cashMovementForm.category.trim()) return setError('Informe a categoria');
+    if (!Number.isFinite(amountCents) || amountCents <= 0) return setError('Valor inválido');
+    try {
+      await saveCashMovement({
+        kind: cashMovementForm.kind,
+        category: cashMovementForm.category.trim(),
+        description: cashMovementForm.description.trim() || undefined,
+        amount_cents: amountCents,
+        movement_date: cashMovementForm.movement_date || undefined,
+        payment_method: cashMovementForm.payment_method,
+        professional_id: cashMovementForm.professional_id || undefined,
+      });
+      setCreatingCashMovement(false);
+      setCashMovementForm({
+        kind: 'in', category: 'Venda de produto', description: '', amount: '',
+        movement_date: '', payment_method: 'cash', professional_id: '',
+      });
+      flash('Movimentação registrada.');
+      loadFinance(cashFrom, cashTo);
+    } catch (err: any) {
+      setError(err?.message || 'Erro ao registrar movimentação');
+    }
+  }
+
+  async function removeCashMovement(id: string) {
+    if (!window.confirm('Apagar esta movimentação de caixa?')) return;
+    try {
+      await deleteCashMovement(id);
+      flash('Movimentação apagada.');
+      loadFinance(cashFrom, cashTo);
+    } catch (err: any) {
+      setError(err?.message || 'Erro ao apagar movimentação');
+    }
+  }
+
+  async function toggleCommissionPaid(c: Commission) {
+    try {
+      await setCommissionPaid(c.id, c.status !== 'paid');
+      flash(c.status === 'paid' ? 'Comissão voltou para pendente.' : 'Comissão marcada como paga.');
+      loadFinance(cashFrom, cashTo);
+    } catch (err: any) {
+      setError(err?.message || 'Erro ao atualizar comissão');
+    }
+  }
+
+  async function submitClosureForm(e: React.FormEvent) {
+    e.preventDefault();
+    const countedCents = Math.round(Number(closureForm.counted.replace(',', '.')) * 100);
+    if (!Number.isFinite(countedCents) || countedCents < 0) return setError('Valor contado inválido');
+    try {
+      const result = await saveCashClosure({
+        start_date: cashFrom,
+        end_date: cashTo,
+        counted_cents: countedCents,
+        note: closureForm.note.trim() || undefined,
+      });
+      setLastClosure({ expected: result.expected_cents, difference: result.difference_cents });
+      setClosureForm({ counted: '', note: '' });
+      flash('Fechamento registrado.');
+      loadFinance(cashFrom, cashTo);
+    } catch (err: any) {
+      setError(err?.message || 'Erro ao fechar o caixa');
+    }
+  }
+
+  function exportCashCSV() {
+    const header = 'data;tipo;categoria;descricao;valor;forma_pagamento;profissional\n';
+    const lines = cashMovements.map((m) => {
+      const value = (m.amount_cents / 100).toFixed(2).replace('.', ',');
+      const desc = (m.description || '').replace(/;/g, ',');
+      return `${m.movement_date};${m.kind === 'in' ? 'Entrada' : 'Saída'};${m.category};${desc};${value};${m.payment_method};${m.professional_name || ''}`;
+    });
+    const blob = new Blob([header + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `caixa-${cashFrom}-a-${cashTo}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  const pendingReminders = reminders
+    ? [...reminders.confirmacao, ...reminders.amanha, ...reminders.hoje].filter((r) => !r.sent_at).length
+    : 0;
+
+  async function handleLogin(e: React.FormEvent) {
+    e.preventDefault();
+    setLoginError('');
+    setLoggingIn(true);
+    try {
+      await adminLogin(password);
+      setPassword('');
+      setAuthed(true);
+    } catch {
+      setLoginError('Senha incorreta');
+    } finally {
+      setLoggingIn(false);
+    }
+  }
+
+  async function handleLogout() {
+    await adminLogout().catch(() => {});
+    setAuthed(false);
+  }
+
+  function flash(message: string) {
+    setNotice(message);
+    window.setTimeout(() => setNotice(''), 4000);
+  }
+
+  async function changeBooking(b: BookingRow, patch: Partial<{ status: string; deposit_status: string; cancel_reason: string }>) {
+    try {
+      await updateBooking(b.booking_id, patch);
+      flash('Agendamento atualizado.');
+      loadDay(dayISO);
+      loadRange(rangeFrom, rangeTo);
+      loadReminders();
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      if (/check constraint/i.test(msg)) {
+        setError('O status "Concluído" ainda não existe no banco — aplique o SQL de db/migrations/2026-12-07-finance-reminders.sql.');
+      } else {
+        setError(msg || 'Erro ao atualizar');
+      }
+    }
+  }
+
+  function openServiceForm(s?: Service) {
+    if (s) {
+      const cfg = depositConfigOf(s);
+      setEditingService(s);
+      setServiceForm({
+        name: s.name,
+        description: s.description || '',
+        price: (s.price_cents / 100).toFixed(2).replace('.', ','),
+        duration: String(s.duration_minutes),
+        is_active: s.is_active,
+        professional_id: s.professional_id || '',
+        deposit_type: cfg.deposit_type,
+        deposit_percent: String(cfg.deposit_percent),
+        deposit_fixed:
+          cfg.deposit_fixed_cents != null ? (cfg.deposit_fixed_cents / 100).toFixed(2).replace('.', ',') : '',
+        allow_full_payment: cfg.allow_full_payment,
+      });
+    } else {
+      setEditingService({});
+      setServiceForm({
+        name: '',
+        description: '',
+        price: '',
+        duration: '',
+        is_active: true,
+        professional_id: professionals.find((p) => p.active)?.id ?? '',
+        deposit_type: 'percent',
+        deposit_percent: '50',
+        deposit_fixed: '',
+        allow_full_payment: false,
+      });
+    }
+  }
+
+  function openProfessionalForm(p?: Professional) {
+    if (p) {
+      setEditingProfessional(p);
+      setProfessionalForm({
+        name: p.name,
+        title: p.title || '',
+        active: p.active !== false,
+        sort_order: String(p.sort_order ?? ''),
+        commission_rate: p.commission_rate_percent === undefined || p.commission_rate_percent === null
+          ? ''
+          : String(p.commission_rate_percent).replace('.', ','),
+        whatsapp: p.whatsapp ? maskPhone(p.whatsapp) : '',
+      });
+    } else {
+      setEditingProfessional({});
+      setProfessionalForm({ name: '', title: '', active: true, sort_order: '', commission_rate: '', whatsapp: '' });
+    }
+  }
+
+  async function submitProfessionalForm(e: React.FormEvent) {
+    e.preventDefault();
+    if (!professionalForm.name.trim()) return setError('Informe o nome da profissional');
+    const sortOrder = professionalForm.sort_order.trim()
+      ? Number(professionalForm.sort_order)
+      : undefined;
+    if (sortOrder !== undefined && (!Number.isInteger(sortOrder) || sortOrder < 0)) {
+      return setError('Ordem inválida');
+    }
+    const rate = professionalForm.commission_rate.trim()
+      ? Number(professionalForm.commission_rate.replace(',', '.'))
+      : undefined;
+    if (rate !== undefined && (!Number.isFinite(rate) || rate < 0 || rate > 100)) {
+      return setError('Taxa de comissão inválida (0 a 100%)');
+    }
+    const whatsappDigits = professionalForm.whatsapp.replace(/\D/g, '');
+    if (whatsappDigits && (whatsappDigits.length < 10 || whatsappDigits.length > 11)) {
+      return setError('WhatsApp inválido — use DDD + número');
+    }
+    try {
+      await saveProfessional({
+        id: editingProfessional?.id,
+        name: professionalForm.name.trim(),
+        title: professionalForm.title.trim() || null,
+        active: professionalForm.active,
+        sort_order: sortOrder ?? editingProfessional?.sort_order ?? 99,
+        commission_rate_percent: rate,
+        whatsapp: whatsappDigits || null,
+      });
+      setEditingProfessional(null);
+      flash('Profissional salva.');
+      loadProfessionals();
+      loadServices();
+    } catch (err: any) {
+      setError(err?.message || 'Erro ao salvar profissional');
+    }
+  }
+
+  async function submitServiceForm(e: React.FormEvent) {
+    e.preventDefault();
+    const priceCents = Math.round(Number(serviceForm.price.replace(',', '.')) * 100);
+    const duration = Number(serviceForm.duration);
+    if (!serviceForm.name.trim()) return setError('Informe o nome do serviço');
+    if (!Number.isFinite(priceCents) || priceCents <= 0) return setError('Preço inválido');
+    if (!Number.isInteger(duration) || duration <= 0) return setError('Duração inválida');
+    // Sinal configurável (só quando o SQL de depósito foi aplicado).
+    let deposit: {
+      deposit_type: 'percent' | 'fixed';
+      deposit_percent: number;
+      deposit_fixed_cents: number | null;
+      allow_full_payment: boolean;
+    } | undefined;
+    if (depositConfigAvailable) {
+      const percent = Number(serviceForm.deposit_percent);
+      if (serviceForm.deposit_type === 'percent' && (!Number.isInteger(percent) || percent < 1 || percent > 100)) {
+        return setError('Percentual do sinal inválido (1 a 100)');
+      }
+      const fixedCents = serviceForm.deposit_fixed.trim()
+        ? Math.round(Number(serviceForm.deposit_fixed.replace(',', '.')) * 100)
+        : null;
+      if (serviceForm.deposit_type === 'fixed' && (!Number.isFinite(fixedCents) || !fixedCents || fixedCents <= 0)) {
+        return setError('Valor fixo do sinal inválido');
+      }
+      deposit = {
+        deposit_type: serviceForm.deposit_type,
+        deposit_percent: serviceForm.deposit_type === 'percent' ? percent : 50,
+        deposit_fixed_cents: serviceForm.deposit_type === 'fixed' ? fixedCents : null,
+        allow_full_payment: serviceForm.allow_full_payment,
+      };
+    }
+    try {
+      await saveService({
+        id: editingService?.id,
+        name: serviceForm.name.trim(),
+        description: serviceForm.description.trim() || null,
+        price_cents: priceCents,
+        duration_minutes: duration,
+        is_active: serviceForm.is_active,
+        sort_order: editingService?.sort_order ?? 99,
+        professional_id: serviceForm.professional_id || undefined,
+        ...(deposit ?? {}),
+      });
+      setEditingService(null);
+      flash('Serviço salvo.');
+      loadServices();
+    } catch (err: any) {
+      setError(err?.message || 'Erro ao salvar serviço');
+    }
+  }
+
+  async function submitHours() {
+    try {
+      await saveBusinessHours(hours);
+      flash('Horários salvos.');
+    } catch (err: any) {
+      setError(err?.message || 'Erro ao salvar horários');
+    }
+  }
+
+  // Predicados de pagamento — declarados AQUI, antes do bloco financeiro:
+  // o financeiro usa isPaid() e o repasse usa isPaid()/isRefunded()/feeOf().
+  // São `const` (não são içadas): se ficassem depois do primeiro uso, o
+  // render quebraria com "Cannot access 'isPaid' before initialization" e
+  // a página ficaria em branco assim que o período trouxesse agendamentos.
+  const isRefunded = (b: BookingRow) => b.deposit_status === 'refunded';
+  const isPaid = (b: BookingRow) => b.deposit_status === 'paid';
+  const feeOf = (b: BookingRow) => b.fee_amount_cents ?? 0;
+
+  // --- financeiro do período --------------------------------------------------
+  // Faturamento = soma do preço dos serviços CONCLUÍDOS. Sinais recebidos =
+  // valores pagos no período (sinal ou integral). A receber no estúdio =
+  // preço − valor pago dos concluídos (zero quando o pagamento foi integral).
+  const completedBookings = rangeBookings.filter((b) => b.status === 'completed');
+  const faturamentoCents = completedBookings.reduce((sum, b) => sum + priceOf(b), 0);
+  const sinaisRecebidosCents = rangeBookings
+    .filter((b) => isPaid(b))
+    .reduce((sum, b) => sum + b.deposit_amount_cents, 0);
+  const aReceberCents = completedBookings.reduce(
+    (sum, b) => sum + (priceOf(b) - b.deposit_amount_cents),
+    0,
+  );
+  const ticketMedioCents = completedBookings.length
+    ? Math.round(faturamentoCents / completedBookings.length)
+    : 0;
+  const countByStatus = (status: string) => rangeBookings.filter((b) => b.status === status).length;
+
+  // Série do gráfico: faturamento por dia (ou por mês, se o período for longo).
+  const chartData = (() => {
+    const spanDays =
+      rangeFrom && rangeTo
+        ? Math.round((new Date(rangeTo).getTime() - new Date(rangeFrom).getTime()) / 86400000) + 1
+        : 0;
+    const byMonth = spanDays > 31;
+    const map = new Map<string, number>();
+    for (const b of completedBookings) {
+      const key = byMonth ? b.booking_date.slice(0, 7) : b.booking_date;
+      map.set(key, (map.get(key) ?? 0) + priceOf(b));
+    }
+    return [...map.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([key, value]) => ({
+        key,
+        label: byMonth ? `${key.slice(5, 7)}/${key.slice(2, 4)}` : key.slice(8, 10),
+        value,
+      }));
+  })();
+  const chartMax = chartData.reduce((m, d) => Math.max(m, d.value), 0);
+
+  // Ranking de serviços mais agendados (só concluídos contam faturamento).
+  const serviceRanking = (() => {
+    const map = new Map<string, { count: number; revenue: number }>();
+    for (const b of completedBookings) {
+      const entry = map.get(b.service_name) ?? { count: 0, revenue: 0 };
+      entry.count += 1;
+      entry.revenue += priceOf(b);
+      map.set(b.service_name, entry);
+    }
+    return [...map.entries()]
+      .map(([name, v]) => ({ name, ...v }))
+      .sort((a, b) => b.count - a.count || b.revenue - a.revenue);
+  })();
+
+  // Repasse (Parte 6): o sinal entra na conta do administrador e precisa ser
+  // repassado à Rafinha. "Estornado" é derivado de deposit_status='refunded'
+  // (sinal devolvido ao cliente) e sai do total a repassar.
+  // (isPaid/isRefunded/feeOf estão declarados antes do bloco financeiro.)
+  const approvedPayments = rangeBookings.filter((b) => isPaid(b) || isRefunded(b));
+  const toPayoutCents = approvedPayments
+    .filter((b) => isPaid(b) && (b.payout_status ?? 'a_repassar') === 'a_repassar')
+    .reduce((sum, b) => sum + b.deposit_amount_cents, 0);
+  const paidOutCents = approvedPayments
+    .filter((b) => isPaid(b) && b.payout_status === 'repassado')
+    .reduce((sum, b) => sum + b.deposit_amount_cents, 0);
+  const totalFeesCents = approvedPayments
+    .filter((b) => isPaid(b))
+    .reduce((sum, b) => sum + feeOf(b), 0);
+  const totalRefundsCents = approvedPayments
+    .filter((b) => isRefunded(b))
+    .reduce((sum, b) => sum + b.deposit_amount_cents + feeOf(b), 0);
+  const pendingCount = rangeBookings.filter((b) => b.status === 'pending').length;
+  const confirmedCount = countByStatus('confirmed');
+
+  async function handleMarkPayout(bookingId: string, passed: boolean) {
+    setPayoutError('');
+    setPayoutSaving(bookingId);
+    try {
+      await markPayout(bookingId, passed);
+      await loadRange(rangeFrom, rangeTo);
+    } catch (err: any) {
+      setPayoutError(
+        'Não foi possível marcar o repasse. Se as colunas de repasse ainda não foram criadas no banco, aplique o SQL de db/migrations/2026-12-07-payout.sql primeiro.',
+      );
+    } finally {
+      setPayoutSaving('');
+    }
+  }
+
+  /** Abre o WhatsApp com a mensagem pronta e registra o envio. */
+  async function sendReminder(item: ReminderItem) {
+    const firstName = item.customer_name.split(' ')[0];
+    const message = fillReminderTemplate(item.kind as ReminderKind, {
+      nome: firstName,
+      servico: item.service_name,
+      data: brDate(item.booking_date),
+      hora: item.start_time,
+    });
+    window.open(whatsappReminderUrl(item.customer_phone, message), '_blank');
+    setReminderSending(`${item.booking_id}:${item.kind}`);
+    try {
+      await markReminderSent(item.booking_id, item.kind);
+      await loadReminders();
+    } catch {
+      setError('O WhatsApp abriu, mas o envio não foi registrado — aplique o SQL de db/migrations/2026-12-07-finance-reminders.sql para marcar como enviado.');
+    } finally {
+      setReminderSending('');
+    }
+  }
+
+  /** Exporta o período em CSV (abre o download no navegador). */
+  function exportCsv() {
+    const esc = (v: string | number) => `"${String(v).split('"').join('""')}"`;
+    const header = ['Data', 'Cliente', 'Telefone', 'Serviço', 'Status', 'Preço (R$)', 'Sinal (R$)', 'Taxa (R$)', 'Total pago (R$)', 'Repasse'];
+    const lines = rangeBookings.map((b) => {
+      const fee = feeOf(b);
+      const repasse = isRefunded(b)
+        ? 'Estornado'
+        : b.payout_status === 'repassado'
+          ? 'Repassado'
+          : 'A repassar';
+      return [
+        brDate(b.booking_date),
+        b.customer_name,
+        b.customer_phone,
+        b.service_name,
+        STATUS_LABEL[b.status]?.label ?? b.status,
+        (priceOf(b) / 100).toFixed(2).replace('.', ','),
+        (b.deposit_amount_cents / 100).toFixed(2).replace('.', ','),
+        (fee / 100).toFixed(2).replace('.', ','),
+        isPaid(b) ? ((b.deposit_amount_cents + fee) / 100).toFixed(2).replace('.', ',') : '0,00',
+        repasse,
+      ].map(esc).join(';');
+    });
+    const csv = [header.map(esc).join(';'), ...lines].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `financeiro-${rangeFrom}-a-${rangeTo}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  // --- login ------------------------------------------------------------------
+  if (authed === null) {
+    return (
+      <div className="min-h-screen">
+        <Header wide />
+        <main className="max-w-md mx-auto px-4 py-10 text-center text-stone-500">Carregando...</main>
+      </div>
+    );
+  }
+
+  if (!authed) {
+    return (
+      <div className="min-h-screen">
+        <Header wide />
+        <main className="max-w-sm mx-auto px-4 py-10">
+          <h1 className="font-display text-2xl font-semibold text-stone-900 text-center">
+            Área da administradora
+          </h1>
+          <p className="text-sm text-stone-500 text-center mt-1">
+            Digite a senha do painel para ver a agenda.
+          </p>
+          <form onSubmit={handleLogin} className="bg-white rounded-2xl border border-stone-200 p-5 mt-6">
+            <label className="block">
+              <span className="text-sm font-semibold text-stone-700">Senha</span>
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Sua senha"
+                autoComplete="current-password"
+                className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+              />
+            </label>
+            {loginError && <p className="text-sm text-red-600 mt-2">{loginError}</p>}
+            <button
+              type="submit"
+              disabled={loggingIn}
+              className="w-full mt-4 bg-brand-600 text-white font-semibold rounded-full py-3 disabled:opacity-60"
+            >
+              {loggingIn ? 'Entrando...' : 'Entrar'}
+            </button>
+          </form>
+      </main>
+      </div>
+    );
+  }
+
+  // --- painel -----------------------------------------------------------------
+  return (
+    <div className="min-h-screen">
+      <Header wide />
+      <main className="max-w-3xl lg:max-w-5xl xl:max-w-6xl mx-auto px-4 py-6 pb-16">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="font-display text-2xl font-semibold text-stone-900">Painel da agenda</h1>
+          <div className="flex items-center gap-4">
+            <button onClick={reloadAll} className="text-sm font-semibold text-brand-700">
+              ↻ Atualizar
+            </button>
+            <button onClick={handleLogout} className="text-sm font-semibold text-brand-700">
+              Sair
+            </button>
+          </div>
+        </div>
+
+        {error && (
+          <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-xl px-4 py-3 mt-4">
+            {error}
+          </div>
+        )}
+        {notice && (
+          <div className="bg-green-50 border border-green-200 text-green-700 text-sm rounded-xl px-4 py-3 mt-4">
+            {notice}
+          </div>
+        )}
+
+        {/* Barra de abas fixa no topo ao rolar — navegação sempre à mão, como no Agenda Ágil. */}
+        <div className="sticky top-0 z-30 flex flex-wrap gap-2 bg-cream py-2 mt-5">
+          {VISIBLE_TABS.map(([key, label]) => (
+            <button
+              key={key}
+              onClick={() => setTab(key)}
+              className={`px-4 py-2 rounded-full text-sm font-semibold whitespace-nowrap ${
+                tab === key ? 'bg-gold-500 text-ink' : 'bg-white border border-stone-200 text-stone-700'
+              }`}
+            >
+              {label}
+              {key === 'agenda' && pendingReminders > 0 && (
+                <span className="ml-1.5 inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full bg-red-600 text-white text-[11px] font-bold align-middle">
+                  {pendingReminders}
+                </span>
+              )}
+            </button>
+          ))}
+          <div className="relative">
+            <button
+              onClick={() => setMoreOpen((v) => !v)}
+              aria-expanded={moreOpen}
+              aria-haspopup="menu"
+              className={`px-4 py-2 rounded-full text-sm font-semibold whitespace-nowrap ${
+                moreTabLabel ? 'bg-gold-500 text-ink' : 'bg-white border border-stone-200 text-stone-700'
+              }`}
+            >
+              ⋮ {moreTabLabel ?? 'Mais opções'}
+            </button>
+            {moreOpen && (
+              <>
+                <button
+                  aria-hidden
+                  tabIndex={-1}
+                  onClick={() => setMoreOpen(false)}
+                  className="fixed inset-0 z-40 cursor-default"
+                />
+                <div
+                  role="menu"
+                  className="absolute right-0 z-50 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-xl border border-stone-200 bg-white py-1 shadow-lg"
+                >
+                  {MORE_TABS.map(([key, label]) => (
+                    <button
+                      key={key}
+                      role="menuitem"
+                      onClick={() => {
+                        setTab(key);
+                        setMoreOpen(false);
+                      }}
+                      className={`block w-full px-4 py-2.5 text-left text-sm font-semibold ${
+                        tab === key ? 'bg-gold-100 text-ink' : 'text-stone-700 hover:bg-stone-100'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* AGENDA */}
+        {tab === 'agenda' && (
+          <section className="mt-5">
+            {/* RESUMO DO DIA — painel estilo Agenda Ágil: o dia num relance */}
+            {!loadingDay && (
+              <div className="mb-5">
+                <p className="text-xs font-semibold uppercase tracking-wide text-stone-400 mb-2">
+                  Resumo — {formatDateLong(dayISO)}
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {(() => {
+                    const list = professionalFilter
+                      ? dayBookings.filter((b) => b.professional_id === professionalFilter)
+                      : dayBookings;
+                    const confirmed = list.filter((b) => b.status === 'confirmed' || b.status === 'completed').length;
+                    const waiting = list.filter((b) => b.status === 'pending').length;
+                    const toReceive = list
+                      .filter((b) => b.status === 'confirmed')
+                      .reduce((sum, b) => sum + (priceOf(b) - b.deposit_amount_cents), 0);
+                    return (
+                      <>
+                        <div className="bg-white rounded-2xl border border-stone-200 p-4 text-center">
+                          <p className="text-xs text-stone-500">Atendimentos</p>
+                          <p className="font-display font-semibold text-lg text-brand-700">{list.length}</p>
+                        </div>
+                        <div className="bg-white rounded-2xl border border-stone-200 p-4 text-center">
+                          <p className="text-xs text-stone-500">Confirmados</p>
+                          <p className="font-display font-semibold text-lg text-green-700">{confirmed}</p>
+                        </div>
+                        <div className="bg-white rounded-2xl border border-stone-200 p-4 text-center">
+                          <p className="text-xs text-stone-500">Aguardando sinal</p>
+                          <p className="font-display font-semibold text-lg text-amber-700">{waiting}</p>
+                        </div>
+                        <div className="bg-white rounded-2xl border border-stone-200 p-4 text-center">
+                          <p className="text-xs text-stone-500">A receber no estúdio</p>
+                          <p className="font-display font-semibold text-lg text-gold-700">{brl(toReceive)}</p>
+                        </div>
+                      </>
+                    );
+                  })()}
+                </div>
+              </div>
+            )}
+
+            {/* LEMBRETES */}
+            <h2 className="font-semibold text-stone-900">Lembretes — WhatsApp</h2>
+            <p className="text-xs text-stone-500 mt-0.5 mb-3">
+              Envio manual: o botão abre o WhatsApp com a mensagem pronta. Depois de tocar,
+              o lembrete é marcado como enviado para não repetir.
+            </p>
+            {reminders ? (
+              <div className="space-y-4">
+                {(
+                  [
+                    ['confirmacao', 'Confirmar agendamento', 'Pagamento recém-aprovado — confirme com a cliente.'],
+                    ['amanha', 'Lembrar amanhã', 'Agendamentos confirmados de amanhã.'],
+                    ['hoje', 'Confirmar hoje', 'Agendamentos de hoje, até 3h antes do horário.'],
+                  ] as [keyof RemindersResponse, string, string][]
+                ).map(([kind, title, subtitle]) => {
+                  const items = reminders[kind];
+                  return (
+                    <div key={kind}>
+                      <p className="text-sm font-semibold text-stone-800">
+                        {title}{' '}
+                        <span className="text-xs font-normal text-stone-500">
+                          ({items.filter((i) => !i.sent_at).length} pendente(s))
+                        </span>
+                      </p>
+                      <p className="text-xs text-stone-500 mb-2">{subtitle}</p>
+                      {items.length === 0 ? (
+                        <p className="text-sm text-stone-400">Nada por aqui.</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {items.map((item) => (
+                            <div
+                              key={`${item.booking_id}:${kind}`}
+                              className="bg-white rounded-xl border border-stone-200 px-4 py-3 text-sm"
+                            >
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-stone-900">{item.customer_name}</p>
+                                  <p className="text-stone-600">
+                                    {`${item.service_name}${item.professional_name ? ` com ${item.professional_name}` : ''} • ${brDate(item.booking_date)} às ${item.start_time}`}
+                                  </p>
+                                  {item.reminders_consent !== true && (
+                                    <p className="text-xs text-amber-700 mt-1">
+                                      Sem consentimento registrado para lembretes
+                                    </p>
+                                  )}
+                                </div>
+                                {item.sent_at ? (
+                                  <span className="text-xs font-semibold text-green-700 shrink-0">
+                                    ✓ Enviado às {item.sent_at.slice(11, 16)}
+                                  </span>
+                                ) : (
+                                  <button
+                                    onClick={() => sendReminder(item)}
+                                    disabled={reminderSending === `${item.booking_id}:${kind}`}
+                                    className="text-xs font-semibold bg-green-600 text-white rounded-full px-3 py-1.5 shrink-0 disabled:opacity-60"
+                                  >
+                                    {reminderSending === `${item.booking_id}:${kind}` ? 'Enviando...' : 'Enviar no WhatsApp'}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-sm text-stone-500">Não foi possível carregar os lembretes.</p>
+            )}
+
+            <label className="block text-sm font-semibold text-stone-700 mt-6">
+              Dia
+              <input
+                type="date"
+                value={dayISO}
+                onChange={(e) => {
+                  setDayISO(e.target.value);
+                  loadDay(e.target.value);
+                }}
+                className="mt-1 block rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+              />
+            </label>
+            <h2 className="font-semibold text-stone-900 mt-5 mb-3">{formatDateLong(dayISO)}</h2>
+            {professionals.length > 1 && (
+              <label className="block text-sm font-semibold text-stone-700 mb-3">
+                Profissional
+                <select
+                  value={professionalFilter}
+                  onChange={(e) => setProfessionalFilter(e.target.value)}
+                  className="mt-1 block rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500 bg-white"
+                >
+                  <option value="">Todas</option>
+                  {professionals.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {loadingDay && <p className="text-sm text-stone-500">Carregando...</p>}
+            {!loadingDay &&
+              (professionalFilter ? dayBookings.filter((b) => b.professional_id === professionalFilter) : dayBookings).length === 0 && (
+                <p className="text-sm text-stone-500">
+                  {professionalFilter
+                    ? 'Nenhum agendamento desta profissional neste dia.'
+                    : 'Nenhum agendamento neste dia.'}
+                </p>
+              )}
+            <div className="space-y-3 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
+              {(professionalFilter ? dayBookings.filter((b) => b.professional_id === professionalFilter) : dayBookings).map((b) => {
+                const st = STATUS_LABEL[b.status] ?? STATUS_LABEL.pending;
+                return (
+                  <div key={b.booking_id} className="bg-white rounded-2xl border border-stone-200 p-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-display text-lg font-semibold text-brand-700 leading-tight">
+                          {b.start_time} – {b.end_time}
+                        </p>
+                        <p className="font-semibold text-stone-900 mt-0.5">{b.service_name}</p>
+                        {b.professional_name && (
+                          <p className="text-sm text-stone-500">com {b.professional_name}</p>
+                        )}
+                        <p className="text-sm text-stone-600 mt-0.5">
+                          {b.customer_name} • {b.customer_phone}
+                        </p>
+                        <p className="text-sm text-stone-500">
+                          Sinal {brl(b.deposit_amount_cents)} —{' '}
+                          {b.deposit_status === 'paid' ? (
+                            <strong className="text-green-700">pago</strong>
+                          ) : b.deposit_status === 'refunded' ? (
+                            <strong className="text-stone-600">estornado</strong>
+                          ) : (
+                            <strong className="text-amber-700">pendente</strong>
+                          )}
+                          {' • '}
+                          {b.payment_method === 'pix' ? 'Pix' : 'Cartão'}
+                        </p>
+                        {b.admin_notes && (
+                          <p className="text-xs bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 mt-2 text-amber-800">
+                            ⚠ {b.admin_notes}
+                          </p>
+                        )}
+                      </div>
+                      <span className={`text-xs font-semibold rounded-full px-2.5 py-1 shrink-0 ${st.cls}`}>
+                        {st.label}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2 mt-3">
+                      {b.status === 'pending' && (
+                        <>
+                          <button
+                            onClick={() => changeBooking(b, { status: 'confirmed', deposit_status: 'paid' })}
+                            className="text-xs font-semibold bg-green-600 text-white rounded-full px-3 py-1.5"
+                          >
+                            Confirmar pagamento manual
+                          </button>
+                          <button
+                            onClick={() => changeBooking(b, { status: 'cancelled', cancel_reason: 'cancelado_pela_admin' })}
+                            className="text-xs font-semibold bg-white border border-red-300 text-red-600 rounded-full px-3 py-1.5"
+                          >
+                            Cancelar
+                          </button>
+                        </>
+                      )}
+                      {b.status === 'confirmed' && (
+                        <>
+                          <button
+                            onClick={() => changeBooking(b, { status: 'completed' })}
+                            className="text-xs font-semibold bg-emerald-600 text-white rounded-full px-3 py-1.5"
+                          >
+                            Concluído
+                          </button>
+                          <button
+                            onClick={() => changeBooking(b, { status: 'no_show' })}
+                            className="text-xs font-semibold bg-white border border-stone-300 text-stone-600 rounded-full px-3 py-1.5"
+                          >
+                            Não compareceu
+                          </button>
+                          <button
+                            onClick={() => changeBooking(b, { status: 'cancelled', cancel_reason: 'cancelado_pela_admin' })}
+                            className="text-xs font-semibold bg-white border border-red-300 text-red-600 rounded-full px-3 py-1.5"
+                          >
+                            Cancelar
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* SERVIÇOS */}
+        {tab === 'services' && (
+          <section className="mt-5">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="font-semibold text-stone-900">Serviços e preços</h2>
+              <button
+                onClick={() => openServiceForm()}
+                className="text-sm font-semibold bg-brand-600 text-white rounded-full px-4 py-2"
+              >
+                + Novo serviço
+              </button>
+            </div>
+            <p className="text-xs text-stone-400 mb-3">
+              O sinal de cada serviço é configurado no formulário abaixo (porcentagem ou
+              valor fixo). Mudou o preço aqui, muda na hora no site.
+            </p>
+            <div className="space-y-3 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
+              {services.map((s) => (
+                <div key={s.id} className="bg-white rounded-2xl border border-stone-200 p-4 flex items-start justify-between gap-3">
+                  <div>
+                    <p className="font-semibold text-stone-900">
+                      {s.name}{' '}
+                      {!s.is_active && (
+                        <span className="text-xs bg-stone-200 text-stone-600 rounded-full px-2 py-0.5">inativo</span>
+                      )}
+                    </p>
+                    <p className="text-sm text-stone-500">
+                      {`${brl(s.price_cents)} • ${formatDuration(s.duration_minutes)} • sinal ${brl(calcAmountNowCents(s.price_cents, depositConfigOf(s), 'deposit'))}${s.allow_full_payment ? ' • aceita pagamento integral' : ''}${s.professional_name ? ` • ${s.professional_name}` : ''}`}
+                    </p>
+                    {s.description && <p className="text-xs text-stone-400 mt-1">{s.description}</p>}
+                  </div>
+                  <button onClick={() => openServiceForm(s)} className="text-sm font-semibold text-brand-700 shrink-0">
+                    Editar
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            {editingService !== null && (
+              <form onSubmit={submitServiceForm} className="bg-white rounded-2xl border border-brand-300 p-4 mt-4">
+                <h3 className="font-semibold text-stone-900 mb-3">
+                  {editingService.id ? 'Editar serviço' : 'Novo serviço'}
+                </h3>
+                <label className="block mb-3">
+                  <span className="text-sm font-semibold text-stone-700">Nome *</span>
+                  <input
+                    value={serviceForm.name}
+                    onChange={(e) => setServiceForm({ ...serviceForm, name: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                  />
+                </label>
+                <label className="block mb-3">
+                  <span className="text-sm font-semibold text-stone-700">Descrição</span>
+                  <input
+                    value={serviceForm.description}
+                    onChange={(e) => setServiceForm({ ...serviceForm, description: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                  />
+                </label>
+                <label className="block mb-3">
+                  <span className="text-sm font-semibold text-stone-700">Profissional *</span>
+                  <select
+                    value={serviceForm.professional_id}
+                    onChange={(e) => setServiceForm({ ...serviceForm, professional_id: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500 bg-white"
+                  >
+                    {professionals.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                        {p.active === false ? ' (inativa)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+                  <label className="block">
+                    <span className="text-sm font-semibold text-stone-700">Preço (R$) *</span>
+                    <input
+                      value={serviceForm.price}
+                      onChange={(e) => setServiceForm({ ...serviceForm, price: e.target.value })}
+                      placeholder="100,00"
+                      inputMode="decimal"
+                      className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-sm font-semibold text-stone-700">Duração (min) *</span>
+                    <input
+                      value={serviceForm.duration}
+                      onChange={(e) => setServiceForm({ ...serviceForm, duration: e.target.value })}
+                      placeholder="120"
+                      inputMode="numeric"
+                      className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                    />
+                  </label>
+                </div>
+                <label className="flex items-center gap-2 text-sm text-stone-700 mb-4">
+                  <input
+                    type="checkbox"
+                    checked={serviceForm.is_active}
+                    onChange={(e) => setServiceForm({ ...serviceForm, is_active: e.target.checked })}
+                  />
+                  Serviço ativo (aparece no site)
+                </label>
+
+                {/* Sinal e pagamento integral (ideia da Brenda). */}
+                {depositConfigAvailable ? (
+                  <div className="bg-cream rounded-xl border border-stone-200 p-3 mb-4">
+                    <p className="text-sm font-semibold text-stone-700 mb-2">Sinal e pagamento</p>
+                    <label className="block mb-3">
+                      <span className="text-sm font-semibold text-stone-700">Sinal cobrado</span>
+                      <select
+                        value={serviceForm.deposit_type}
+                        onChange={(e) =>
+                          setServiceForm({ ...serviceForm, deposit_type: e.target.value as 'percent' | 'fixed' })
+                        }
+                        className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500 bg-white"
+                      >
+                        <option value="percent">Porcentagem do preço</option>
+                        <option value="fixed">Valor fixo</option>
+                      </select>
+                    </label>
+                    {serviceForm.deposit_type === 'percent' ? (
+                      <label className="block mb-3">
+                        <span className="text-sm font-semibold text-stone-700">Percentual do sinal (%)</span>
+                        <input
+                          value={serviceForm.deposit_percent}
+                          onChange={(e) => setServiceForm({ ...serviceForm, deposit_percent: e.target.value })}
+                          placeholder="50"
+                          inputMode="numeric"
+                          className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                        />
+                      </label>
+                    ) : (
+                      <label className="block mb-3">
+                        <span className="text-sm font-semibold text-stone-700">Valor fixo do sinal (R$)</span>
+                        <input
+                          value={serviceForm.deposit_fixed}
+                          onChange={(e) => setServiceForm({ ...serviceForm, deposit_fixed: e.target.value })}
+                          placeholder="30,00"
+                          inputMode="decimal"
+                          className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                        />
+                      </label>
+                    )}
+                    <label className="flex items-center gap-2 text-sm text-stone-700">
+                      <input
+                        type="checkbox"
+                        checked={serviceForm.allow_full_payment}
+                        onChange={(e) => setServiceForm({ ...serviceForm, allow_full_payment: e.target.checked })}
+                      />
+                      Permitir pagar o valor integral no site
+                    </label>
+                  </div>
+                ) : (
+                  <p className="text-xs text-stone-500 bg-cream rounded-xl border border-stone-200 p-3 mb-4">
+                    Sinal configurável (porcentagem, valor fixo e pagamento integral): aplique o
+                    SQL de db/migrations/2026-12-07-deposit-config.sql no banco para liberar.
+                    Por enquanto o sinal é sempre 50% do preço.
+                  </p>
+                )}
+                <div className="flex gap-2">
+                  <button type="submit" className="flex-1 bg-brand-600 text-white font-semibold rounded-full py-2.5">
+                    Salvar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingService(null)}
+                    className="flex-1 bg-white border border-stone-300 font-semibold rounded-full py-2.5"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
+        )}
+
+        {/* PROFISSIONAIS */}
+        {/* PACOTES */}
+        {tab === 'packages' && (
+          <section className="mt-5">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="font-semibold text-stone-900">Pacotes de sessões</h2>
+              {packagesAvailable && (
+                <button
+                  onClick={() => openModelForm()}
+                  className="text-sm font-semibold bg-brand-600 text-white rounded-full px-4 py-2"
+                >
+                  + Novo modelo
+                </button>
+              )}
+            </div>
+            {!packagesAvailable ? (
+              <p className="text-sm text-stone-600 bg-cream rounded-xl border border-stone-200 p-4">
+                {packagesError || 'Pacotes ainda não liberados.'}
+                <br />
+                <span className="text-xs text-stone-500">
+                  As sessões são descontadas automaticamente quando um agendamento é marcado
+                  como Concluído na aba Agenda.
+                </span>
+              </p>
+            ) : (
+              <>
+                <p className="text-xs text-stone-500 mb-3">
+                  Modelos: sessões de um serviço por um preço fechado. Ao vender, as sessões
+                  ficam disponíveis para a cliente e são descontadas sozinhas quando o
+                  atendimento é concluído.
+                </p>
+                <div className="space-y-3 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
+                  {packageModels.map((m) => (
+                    <div key={m.id} className="bg-white rounded-2xl border border-stone-200 p-4 flex items-start justify-between gap-3">
+                      <div>
+                        <p className="font-semibold text-stone-900">
+                          {m.name}{' '}
+                          {!m.is_active && (
+                            <span className="text-xs bg-stone-200 text-stone-600 rounded-full px-2 py-0.5">inativo</span>
+                          )}
+                        </p>
+                        <p className="text-sm text-stone-500">
+                          {m.service_name} • {m.sessions_total} sessões • {brl(m.price_cents)}
+                        </p>
+                        {m.description && <p className="text-xs text-stone-400 mt-1">{m.description}</p>}
+                      </div>
+                      <button onClick={() => openModelForm(m)} className="text-sm font-semibold text-brand-700 shrink-0">
+                        Editar
+                      </button>
+                    </div>
+                  ))}
+                  {packageModels.length === 0 && (
+                    <p className="text-sm text-stone-500">Nenhum modelo de pacote ainda.</p>
+                  )}
+                </div>
+
+                {editingModel !== null && (
+                  <form onSubmit={submitModelForm} className="bg-white rounded-2xl border border-brand-300 p-4 mt-4">
+                    <h3 className="font-semibold text-stone-900 mb-3">
+                      {editingModel.id ? 'Editar modelo de pacote' : 'Novo modelo de pacote'}
+                    </h3>
+                    <label className="block mb-3">
+                      <span className="text-sm font-semibold text-stone-700">Nome *</span>
+                      <input
+                        value={modelForm.name}
+                        onChange={(e) => setModelForm({ ...modelForm, name: e.target.value })}
+                        placeholder="Ex.: Pacote 5x Volume Brasileiro"
+                        className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                      />
+                    </label>
+                    <label className="block mb-3">
+                      <span className="text-sm font-semibold text-stone-700">Serviço *</span>
+                      <select
+                        value={modelForm.service_id}
+                        onChange={(e) => setModelForm({ ...modelForm, service_id: e.target.value })}
+                        className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500 bg-white"
+                      >
+                        {services.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name} — {brl(s.price_cents)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+                      <label className="block">
+                        <span className="text-sm font-semibold text-stone-700">Sessões *</span>
+                        <input
+                          value={modelForm.sessions_total}
+                          onChange={(e) => setModelForm({ ...modelForm, sessions_total: e.target.value })}
+                          placeholder="5"
+                          inputMode="numeric"
+                          className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-sm font-semibold text-stone-700">Preço do pacote (R$) *</span>
+                        <input
+                          value={modelForm.price}
+                          onChange={(e) => setModelForm({ ...modelForm, price: e.target.value })}
+                          placeholder="500,00"
+                          inputMode="decimal"
+                          className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                        />
+                      </label>
+                    </div>
+                    <label className="block mb-3">
+                      <span className="text-sm font-semibold text-stone-700">Descrição</span>
+                      <input
+                        value={modelForm.description}
+                        onChange={(e) => setModelForm({ ...modelForm, description: e.target.value })}
+                        className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                      />
+                    </label>
+                    <label className="flex items-center gap-2 text-sm text-stone-700 mb-4">
+                      <input
+                        type="checkbox"
+                        checked={modelForm.is_active}
+                        onChange={(e) => setModelForm({ ...modelForm, is_active: e.target.checked })}
+                      />
+                      Modelo ativo (pode ser vendido)
+                    </label>
+                    <div className="flex gap-2">
+                      <button type="submit" className="flex-1 bg-brand-600 text-white font-semibold rounded-full py-2.5">
+                        Salvar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingModel(null)}
+                        className="flex-1 bg-white border border-stone-300 font-semibold rounded-full py-2.5"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                <div className="flex items-center justify-between mt-6 mb-3">
+                  <h3 className="font-semibold text-stone-900">Pacotes vendidos</h3>
+                  <button
+                    onClick={() => setSellingPackage(true)}
+                    className="text-sm font-semibold bg-brand-600 text-white rounded-full px-4 py-2"
+                  >
+                    + Vender pacote
+                  </button>
+                </div>
+
+                {sellingPackage && (
+                  <form onSubmit={submitSaleForm} className="bg-white rounded-2xl border border-brand-300 p-4 mb-4">
+                    <h3 className="font-semibold text-stone-900 mb-3">Vender pacote</h3>
+                    <label className="block mb-3">
+                      <span className="text-sm font-semibold text-stone-700">Pacote *</span>
+                      <select
+                        value={saleForm.package_model_id}
+                        onChange={(e) => setSaleForm({ ...saleForm, package_model_id: e.target.value })}
+                        className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500 bg-white"
+                      >
+                        <option value="">Escolha o pacote</option>
+                        {packageModels.filter((m) => m.is_active).map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name} — {m.sessions_total} sessões • {brl(m.price_cents)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block mb-3">
+                      <span className="text-sm font-semibold text-stone-700">Cliente *</span>
+                      <input
+                        value={saleForm.customer_name}
+                        onChange={(e) => setSaleForm({ ...saleForm, customer_name: e.target.value })}
+                        placeholder="Nome da cliente"
+                        className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                      />
+                    </label>
+                    <label className="block mb-3">
+                      <span className="text-sm font-semibold text-stone-700">WhatsApp *</span>
+                      <input
+                        value={saleForm.customer_phone}
+                        onChange={(e) => setSaleForm({ ...saleForm, customer_phone: e.target.value })}
+                        placeholder="(21) 99999-9999"
+                        inputMode="tel"
+                        className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                      />
+                    </label>
+                    <label className="block mb-4">
+                      <span className="text-sm font-semibold text-stone-700">Valor pago (R$) — vazio = preço do pacote</span>
+                      <input
+                        value={saleForm.price_paid}
+                        onChange={(e) => setSaleForm({ ...saleForm, price_paid: e.target.value })}
+                        placeholder="500,00"
+                        inputMode="decimal"
+                        className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                      />
+                    </label>
+                    <div className="flex gap-2">
+                      <button type="submit" className="flex-1 bg-brand-600 text-white font-semibold rounded-full py-2.5">
+                        Confirmar venda
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSellingPackage(false)}
+                        className="flex-1 bg-white border border-stone-300 font-semibold rounded-full py-2.5"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                <div className="space-y-3 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
+                  {packagePurchases.map((p) => (
+                    <div key={p.id} className="bg-white rounded-2xl border border-stone-200 p-4">
+                      <p className="font-semibold text-stone-900">{p.customer_name}</p>
+                      <p className="text-sm text-stone-500">
+                        {p.model_name} • {p.service_name} • {brl(p.price_paid_cents)}
+                      </p>
+                      <p className="text-sm mt-1">
+                        <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ${p.status === 'used' ? 'bg-stone-200 text-stone-600' : 'bg-green-100 text-green-800'}`}>
+                          {p.sessions_remaining}/{p.sessions_total} sessões restantes
+                          {p.status === 'used' ? ' • esgotado' : ''}
+                        </span>
+                      </p>
+                    </div>
+                  ))}
+                  {packagePurchases.length === 0 && (
+                    <p className="text-sm text-stone-500">Nenhum pacote vendido ainda.</p>
+                  )}
+                </div>
+              </>
+            )}
+          </section>
+        )}
+
+        {/* ESTOQUE */}
+        {tab === 'stock' && (
+          <section className="mt-5">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="font-semibold text-stone-900">Estoque</h2>
+              {stockAvailable && (
+                <button
+                  onClick={() => openProductForm()}
+                  className="text-sm font-semibold bg-brand-600 text-white rounded-full px-4 py-2"
+                >
+                  + Novo produto
+                </button>
+              )}
+            </div>
+            {!stockAvailable ? (
+              <p className="text-sm text-stone-600 bg-cream rounded-xl border border-stone-200 p-4">
+                {stockError || 'Estoque ainda não liberado.'}
+                <br />
+                <span className="text-xs text-stone-500">
+                  Ao concluir um atendimento, o material que o serviço consome é descontado
+                  sozinho do estoque.
+                </span>
+              </p>
+            ) : (
+              <>
+                <div className="space-y-3 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
+                  {stockProducts.map((p) => {
+                    const low = Number(p.quantity) <= Number(p.min_quantity) && Number(p.min_quantity) > 0;
+                    return (
+                      <div key={p.id} className="bg-white rounded-2xl border border-stone-200 p-4 flex items-start justify-between gap-3">
+                        <div>
+                          <p className="font-semibold text-stone-900">
+                            {p.name}{' '}
+                            {low && (
+                              <span className="text-xs bg-red-100 text-red-800 rounded-full px-2 py-0.5">
+                                abaixo do mínimo
+                              </span>
+                            )}
+                            {!p.is_active && (
+                              <span className="text-xs bg-stone-200 text-stone-600 rounded-full px-2 py-0.5">inativo</span>
+                            )}
+                          </p>
+                          <p className="text-sm text-stone-500">
+                            {p.quantity} {p.unit} • mínimo {p.min_quantity} {p.unit}
+                            {p.cost_cents !== null && <> • custo {brl(p.cost_cents)}</>}
+                          </p>
+                        </div>
+                        <button onClick={() => openProductForm(p)} className="text-sm font-semibold text-brand-700 shrink-0">
+                          Editar
+                        </button>
+                      </div>
+                    );
+                  })}
+                  {stockProducts.length === 0 && (
+                    <p className="text-sm text-stone-500">Nenhum produto cadastrado.</p>
+                  )}
+                </div>
+
+                {editingProduct !== null && (
+                  <form onSubmit={submitProductForm} className="bg-white rounded-2xl border border-brand-300 p-4 mt-4">
+                    <h3 className="font-semibold text-stone-900 mb-3">
+                      {editingProduct.id ? 'Editar produto' : 'Novo produto'}
+                    </h3>
+                    <label className="block mb-3">
+                      <span className="text-sm font-semibold text-stone-700">Nome *</span>
+                      <input
+                        value={productForm.name}
+                        onChange={(e) => setProductForm({ ...productForm, name: e.target.value })}
+                        placeholder="Ex.: Cola para cílios 5ml"
+                        className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                      />
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+                      <label className="block">
+                        <span className="text-sm font-semibold text-stone-700">Unidade</span>
+                        <input
+                          value={productForm.unit}
+                          onChange={(e) => setProductForm({ ...productForm, unit: e.target.value })}
+                          placeholder="un, ml, g..."
+                          className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-sm font-semibold text-stone-700">Custo (R$)</span>
+                        <input
+                          value={productForm.cost}
+                          onChange={(e) => setProductForm({ ...productForm, cost: e.target.value })}
+                          placeholder="0,00"
+                          inputMode="decimal"
+                          className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-sm font-semibold text-stone-700">Quantidade atual</span>
+                        <input
+                          value={productForm.quantity}
+                          onChange={(e) => setProductForm({ ...productForm, quantity: e.target.value })}
+                          inputMode="decimal"
+                          className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-sm font-semibold text-stone-700">Quantidade mínima</span>
+                        <input
+                          value={productForm.min_quantity}
+                          onChange={(e) => setProductForm({ ...productForm, min_quantity: e.target.value })}
+                          inputMode="decimal"
+                          className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                        />
+                      </label>
+                    </div>
+                    <label className="flex items-center gap-2 text-sm text-stone-700 mb-4">
+                      <input
+                        type="checkbox"
+                        checked={productForm.is_active}
+                        onChange={(e) => setProductForm({ ...productForm, is_active: e.target.checked })}
+                      />
+                      Produto ativo
+                    </label>
+                    <div className="flex gap-2">
+                      <button type="submit" className="flex-1 bg-brand-600 text-white font-semibold rounded-full py-2.5">
+                        Salvar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingProduct(null)}
+                        className="flex-1 bg-white border border-stone-300 font-semibold rounded-full py-2.5"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                <h3 className="font-semibold text-stone-900 mt-6 mb-3">Movimentar estoque</h3>
+                <form onSubmit={submitMovementForm} className="bg-white rounded-2xl border border-stone-200 p-4">
+                  <label className="block mb-3">
+                    <span className="text-sm font-semibold text-stone-700">Produto *</span>
+                    <select
+                      value={movementForm.product_id}
+                      onChange={(e) => setMovementForm({ ...movementForm, product_id: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500 bg-white"
+                    >
+                      <option value="">Escolha o produto</option>
+                      {stockProducts.filter((p) => p.is_active).map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} ({p.quantity} {p.unit})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+                    <label className="block">
+                      <span className="text-sm font-semibold text-stone-700">Tipo *</span>
+                      <select
+                        value={movementForm.kind}
+                        onChange={(e) => setMovementForm({ ...movementForm, kind: e.target.value as 'in' | 'out' | 'adjust' })}
+                        className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500 bg-white"
+                      >
+                        <option value="in">Entrada (compra)</option>
+                        <option value="out">Saída (uso/perda)</option>
+                        <option value="adjust">Ajuste (contagem)</option>
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className="text-sm font-semibold text-stone-700">Quantidade *</span>
+                      <input
+                        value={movementForm.quantity}
+                        onChange={(e) => setMovementForm({ ...movementForm, quantity: e.target.value })}
+                        inputMode="decimal"
+                        className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                      />
+                    </label>
+                  </div>
+                  <label className="block mb-4">
+                    <span className="text-sm font-semibold text-stone-700">Motivo</span>
+                    <input
+                      value={movementForm.reason}
+                      onChange={(e) => setMovementForm({ ...movementForm, reason: e.target.value })}
+                      placeholder="Ex.: compra no fornecedor"
+                      className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                    />
+                  </label>
+                  <button type="submit" className="w-full bg-brand-600 text-white font-semibold rounded-full py-2.5">
+                    Registrar movimentação
+                  </button>
+                </form>
+
+                <h3 className="font-semibold text-stone-900 mt-6 mb-3">Movimentações recentes</h3>
+                <div className="space-y-2">
+                  {stockMovements.slice(0, 20).map((m) => (
+                    <div key={m.id} className="bg-white rounded-xl border border-stone-200 px-4 py-2.5 text-sm">
+                      <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold mr-2 ${m.kind === 'in' ? 'bg-green-100 text-green-800' : m.kind === 'out' ? 'bg-red-100 text-red-800' : 'bg-stone-200 text-stone-600'}`}>
+                        {m.kind === 'in' ? 'Entrada' : m.kind === 'out' ? 'Saída' : 'Ajuste'}
+                      </span>
+                      <span className="font-semibold text-stone-900">{m.quantity} {m.product_unit}</span>
+                      {' '}{m.product_name}
+                      {m.reason && <span className="text-stone-500"> — {m.reason}</span>}
+                      <span className="block text-xs text-stone-400">
+                        {new Date(m.created_at).toLocaleString('pt-BR', {
+                          day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+                        })}
+                      </span>
+                    </div>
+                  ))}
+                  {stockMovements.length === 0 && (
+                    <p className="text-sm text-stone-500">Nenhuma movimentação ainda.</p>
+                  )}
+                </div>
+
+                <h3 className="font-semibold text-stone-900 mt-6 mb-3">Consumo por serviço</h3>
+                <p className="text-xs text-stone-500 mb-3">
+                  O que cada atendimento consome. É descontado sozinho quando o agendamento é
+                  marcado como Concluído.
+                </p>
+                <form onSubmit={submitUsageForm} className="bg-white rounded-2xl border border-stone-200 p-4 mb-4">
+                  <label className="block mb-3">
+                    <span className="text-sm font-semibold text-stone-700">Serviço *</span>
+                    <select
+                      value={usageForm.service_id}
+                      onChange={(e) => setUsageForm({ ...usageForm, service_id: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500 bg-white"
+                    >
+                      <option value="">Escolha o serviço</option>
+                      {services.map((s) => (
+                        <option key={s.id} value={s.id}>{s.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+                    <label className="block">
+                      <span className="text-sm font-semibold text-stone-700">Produto *</span>
+                      <select
+                        value={usageForm.product_id}
+                        onChange={(e) => setUsageForm({ ...usageForm, product_id: e.target.value })}
+                        className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500 bg-white"
+                      >
+                        <option value="">Escolha o produto</option>
+                        {stockProducts.filter((p) => p.is_active).map((p) => (
+                          <option key={p.id} value={p.id}>{p.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className="text-sm font-semibold text-stone-700">Qtd. por atendimento *</span>
+                      <input
+                        value={usageForm.quantity_per_service}
+                        onChange={(e) => setUsageForm({ ...usageForm, quantity_per_service: e.target.value })}
+                        placeholder="1"
+                        inputMode="decimal"
+                        className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                      />
+                    </label>
+                  </div>
+                  <button type="submit" className="w-full bg-brand-600 text-white font-semibold rounded-full py-2.5">
+                    Vincular consumo
+                  </button>
+                </form>
+                <div className="space-y-2">
+                  {stockUsage.map((u) => (
+                    <div key={`${u.service_id}-${u.product_id}`} className="bg-white rounded-xl border border-stone-200 px-4 py-2.5 text-sm flex items-center justify-between gap-2">
+                      <span>
+                        <span className="font-semibold text-stone-900">{u.service_name}</span>
+                        {' '}usa {u.quantity_per_service} {u.product_unit} de {u.product_name}
+                      </span>
+                      <button
+                        onClick={() => removeUsage(u.service_id, u.product_id)}
+                        className="text-red-600 font-semibold text-xs shrink-0"
+                      >
+                        Remover
+                      </button>
+                    </div>
+                  ))}
+                  {stockUsage.length === 0 && (
+                    <p className="text-sm text-stone-500">Nenhum consumo vinculado ainda.</p>
+                  )}
+                </div>
+              </>
+            )}
+          </section>
+        )}
+
+        {/* ANAMNESE */}
+        {tab === 'anamnese' && (
+          <section className="mt-5">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="font-semibold text-stone-900">Anamnese digital</h2>
+              {anamneseAvailable && (
+                <button
+                  onClick={() => openTemplateForm()}
+                  className="text-sm font-semibold bg-brand-600 text-white rounded-full px-4 py-2"
+                >
+                  + Novo modelo
+                </button>
+              )}
+            </div>
+            {!anamneseAvailable ? (
+              <p className="text-sm text-stone-600 bg-cream rounded-xl border border-stone-200 p-4">
+                {anamneseError || 'Anamnese ainda não liberada.'}
+              </p>
+            ) : (
+              <>
+                <p className="text-xs text-stone-500 mb-3">
+                  A cliente preenche o questionário pelo link antes do atendimento e assina
+                  com o nome completo. O modelo padrão é usado quando o link é gerado.
+                </p>
+                <div className="space-y-3 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
+                  {anamneseTemplates.map((t) => (
+                    <div key={t.id} className="bg-white rounded-2xl border border-stone-200 p-4 flex items-start justify-between gap-3">
+                      <div>
+                        <p className="font-semibold text-stone-900">
+                          {t.name}{' '}
+                          {t.is_default && (
+                            <span className="text-xs bg-green-100 text-green-800 rounded-full px-2 py-0.5">padrão</span>
+                          )}
+                        </p>
+                        <p className="text-sm text-stone-500">{t.questions.length} perguntas</p>
+                      </div>
+                      <div className="flex gap-3 shrink-0">
+                        <button onClick={() => openTemplateForm(t)} className="text-sm font-semibold text-brand-700">
+                          Editar
+                        </button>
+                        <button onClick={() => removeTemplate(t.id)} className="text-sm font-semibold text-red-600">
+                          Apagar
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  {anamneseTemplates.length === 0 && (
+                    <p className="text-sm text-stone-500">Nenhum modelo ainda — crie o primeiro.</p>
+                  )}
+                </div>
+
+                {editingTemplate !== null && (
+                  <form onSubmit={submitTemplateForm} className="bg-white rounded-2xl border border-brand-300 p-4 mt-4">
+                    <h3 className="font-semibold text-stone-900 mb-3">
+                      {editingTemplate.id ? 'Editar modelo' : 'Novo modelo de anamnese'}
+                    </h3>
+                    <label className="block mb-3">
+                      <span className="text-sm font-semibold text-stone-700">Nome *</span>
+                      <input
+                        value={templateForm.name}
+                        onChange={(e) => setTemplateForm({ ...templateForm, name: e.target.value })}
+                        placeholder="Ex.: Anamnese — Lash design"
+                        className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                      />
+                    </label>
+                    <label className="flex items-center gap-2 text-sm text-stone-700 mb-4">
+                      <input
+                        type="checkbox"
+                        checked={templateForm.is_default}
+                        onChange={(e) => setTemplateForm({ ...templateForm, is_default: e.target.checked })}
+                      />
+                      Modelo padrão (usado ao gerar o link)
+                    </label>
+                    <h4 className="text-sm font-semibold text-stone-700 mb-2">Perguntas</h4>
+                    {templateForm.questions.map((q, i) => (
+                      <div key={i} className="border border-stone-200 rounded-xl p-3 mb-2">
+                        <input
+                          value={q.label}
+                          onChange={(e) => updateTemplateQuestion(i, { label: e.target.value })}
+                          placeholder={`Pergunta ${i + 1}`}
+                          className="w-full rounded-xl border border-stone-300 px-3 py-2 outline-none focus:border-brand-500 mb-2"
+                        />
+                        <div className="flex items-center gap-2">
+                          <select
+                            value={q.type}
+                            onChange={(e) => updateTemplateQuestion(i, { type: e.target.value as AnamneseQuestion['type'] })}
+                            className="flex-1 rounded-xl border border-stone-300 px-2 py-2 bg-white text-sm"
+                          >
+                            <option value="text">Resposta curta</option>
+                            <option value="textarea">Resposta longa</option>
+                            <option value="yes_no">Sim / Não</option>
+                            <option value="options">Múltipla escolha</option>
+                          </select>
+                          <label className="flex items-center gap-1 text-xs text-stone-600">
+                            <input
+                              type="checkbox"
+                              checked={q.required}
+                              onChange={(e) => updateTemplateQuestion(i, { required: e.target.checked })}
+                            />
+                            obrigatória
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => removeTemplateQuestion(i)}
+                            className="text-red-600 text-xs font-semibold"
+                          >
+                            Remover
+                          </button>
+                        </div>
+                        {q.type === 'options' && (
+                          <input
+                            value={(q.options || []).join(', ')}
+                            onChange={(e) =>
+                              updateTemplateQuestion(i, {
+                                options: e.target.value.split(',').map((o) => o.trim()).filter(Boolean),
+                              })
+                            }
+                            placeholder="Opções separadas por vírgula (mín. 2)"
+                            className="w-full rounded-xl border border-stone-300 px-3 py-2 outline-none focus:border-brand-500 mt-2"
+                          />
+                        )}
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={addTemplateQuestion}
+                      className="text-sm font-semibold text-brand-700 mb-4"
+                    >
+                      + Adicionar pergunta
+                    </button>
+                    <div className="flex gap-2">
+                      <button type="submit" className="flex-1 bg-brand-600 text-white font-semibold rounded-full py-2.5">
+                        Salvar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingTemplate(null)}
+                        className="flex-1 bg-white border border-stone-300 font-semibold rounded-full py-2.5"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                <h3 className="font-semibold text-stone-900 mt-6 mb-3">Próximos agendamentos</h3>
+                <div className="space-y-3 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
+                  {anamneseBookings.map((b) => {
+                    const url = anamneseLinks[b.id] || (b.token ? `${window.location.origin}/anamnese?token=${b.token}` : '');
+                    return (
+                      <div key={b.id} className="bg-white rounded-2xl border border-stone-200 p-4">
+                        <p className="font-semibold text-stone-900">{b.customer_name}</p>
+                        <p className="text-sm text-stone-500">
+                          {b.service_name} • {formatDateLong(b.booking_date)} às {b.start_time.slice(0, 5)}
+                        </p>
+                        {b.submitted_at ? (
+                          <p className="text-sm mt-1">
+                            <span className="inline-block rounded-full px-2 py-0.5 text-xs font-semibold bg-green-100 text-green-800">
+                              ✓ Anamnese enviada
+                            </span>
+                          </p>
+                        ) : url ? (
+                          <div className="mt-2">
+                            <input
+                              value={url}
+                              readOnly
+                              onFocus={(e) => e.target.select()}
+                              className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs outline-none mb-2"
+                            />
+                            <div className="flex gap-2">
+                              <button
+                                onClick={() => {
+                                  navigator.clipboard?.writeText(url).then(() => flash('Link copiado.'));
+                                }}
+                                className="flex-1 bg-brand-600 text-white text-sm font-semibold rounded-full py-2"
+                              >
+                                Copiar link
+                              </button>
+                              <a
+                                href={anamneseWhatsAppUrl(b, url)}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="flex-1 text-center bg-green-600 text-white text-sm font-semibold rounded-full py-2"
+                              >
+                                Enviar no WhatsApp
+                              </a>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            onClick={() => handleGenerateLink(b)}
+                            className="mt-2 text-sm font-semibold bg-brand-600 text-white rounded-full px-4 py-2"
+                          >
+                            Gerar link da anamnese
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {anamneseBookings.length === 0 && (
+                    <p className="text-sm text-stone-500">Nenhum agendamento futuro.</p>
+                  )}
+                </div>
+
+                <h3 className="font-semibold text-stone-900 mt-6 mb-3">Anamneses enviadas</h3>
+                <div className="space-y-3 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
+                  {anamneseResponses.map((r) => (
+                    <div key={r.id} className="bg-white rounded-2xl border border-stone-200 p-4">
+                      <p className="font-semibold text-stone-900">{r.customer_name}</p>
+                      <p className="text-sm text-stone-500">
+                        {r.service_name} • {formatDateLong(r.booking_date)} às {r.start_time.slice(0, 5)}
+                      </p>
+                      <p className="text-xs text-stone-400">
+                        Enviada em{' '}
+                        {new Date(r.submitted_at).toLocaleString('pt-BR', {
+                          day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+                        })}
+                        {' '}• Assinatura: {r.signature_name}
+                      </p>
+                      <button
+                        onClick={() => setExpandedResponse(expandedResponse === r.id ? null : r.id)}
+                        className="text-sm font-semibold text-brand-700 mt-2"
+                      >
+                        {expandedResponse === r.id ? 'Ocultar respostas' : 'Ver respostas'}
+                      </button>
+                      {expandedResponse === r.id && (
+                        <div className="mt-2 space-y-2 border-t border-stone-100 pt-2">
+                          {(r.template_questions || []).map((q) => (
+                            <div key={q.id} className="text-sm">
+                              <p className="font-semibold text-stone-700">{q.label}</p>
+                              <p className="text-stone-600">{r.answers?.[q.id] || '—'}</p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                  {anamneseResponses.length === 0 && (
+                    <p className="text-sm text-stone-500">Nenhuma anamnese enviada ainda.</p>
+                  )}
+                </div>
+              </>
+            )}
+          </section>
+        )}
+
+        {/* RECORRÊNCIAS */}
+        {tab === 'recurrences' && (
+          <section className="mt-5">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="font-semibold text-stone-900">Recorrências</h2>
+              {recurrencesAvailable && (
+                <button
+                  onClick={() => setCreatingRecurrence(true)}
+                  className="text-sm font-semibold bg-brand-600 text-white rounded-full px-4 py-2"
+                >
+                  + Nova série
+                </button>
+              )}
+            </div>
+            {!recurrencesAvailable ? (
+              <p className="text-sm text-stone-600 bg-cream rounded-xl border border-stone-200 p-4">
+                {recurrencesError || 'Recorrências ainda não liberadas.'}
+              </p>
+            ) : (
+              <>
+                <p className="text-xs text-stone-500 mb-3">
+                  Uma série agenda a mesma sessão toda semana, a cada 15 dias ou todo mês.
+                  Cada ocorrência vira um agendamento pendente — a cliente paga o sinal em
+                  "Ver meus agendamentos". A reserva de cada sessão só libera 24h antes
+                  do atendimento.
+                </p>
+
+                {recurrenceResult && (
+                  <div className="bg-white rounded-2xl border border-stone-200 p-4 mb-4 text-sm">
+                    <p className="font-semibold text-stone-900">
+                      {recurrenceResult.created.length} sessões agendadas
+                    </p>
+                    {recurrenceResult.skipped.length > 0 && (
+                      <div className="mt-2">
+                        <p className="font-semibold text-red-700">
+                          {recurrenceResult.skipped.length} datas puladas:
+                        </p>
+                        {recurrenceResult.skipped.map((s) => (
+                          <p key={s.date} className="text-stone-600">
+                            {formatDateLong(s.date)} — {s.reason}
+                          </p>
+                        ))}
+                      </div>
+                    )}
+                    <button
+                      onClick={() => setRecurrenceResult(null)}
+                      className="text-brand-700 font-semibold mt-2"
+                    >
+                      Fechar
+                    </button>
+                  </div>
+                )}
+
+                {creatingRecurrence && (
+                  <form onSubmit={submitRecurrenceForm} className="bg-white rounded-2xl border border-brand-300 p-4 mb-4">
+                    <h3 className="font-semibold text-stone-900 mb-3">Nova série recorrente</h3>
+                    <label className="block mb-3">
+                      <span className="text-sm font-semibold text-stone-700">Serviço *</span>
+                      <select
+                        value={recurrenceForm.service_id}
+                        onChange={(e) => setRecurrenceForm({ ...recurrenceForm, service_id: e.target.value })}
+                        className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500 bg-white"
+                      >
+                        <option value="">Escolha o serviço</option>
+                        {services.filter((s) => s.is_active).map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name} — {brl(s.price_cents)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block mb-3">
+                      <span className="text-sm font-semibold text-stone-700">Profissional</span>
+                      <select
+                        value={recurrenceForm.professional_id}
+                        onChange={(e) => setRecurrenceForm({ ...recurrenceForm, professional_id: e.target.value })}
+                        className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500 bg-white"
+                      >
+                        <option value="">A do serviço</option>
+                        {professionals.filter((p) => p.active).map((p) => (
+                          <option key={p.id} value={p.id}>{p.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block mb-3">
+                      <span className="text-sm font-semibold text-stone-700">Cliente *</span>
+                      <input
+                        value={recurrenceForm.customer_name}
+                        onChange={(e) => setRecurrenceForm({ ...recurrenceForm, customer_name: e.target.value })}
+                        placeholder="Nome da cliente"
+                        className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                      />
+                    </label>
+                    <label className="block mb-3">
+                      <span className="text-sm font-semibold text-stone-700">WhatsApp *</span>
+                      <input
+                        value={recurrenceForm.customer_phone}
+                        onChange={(e) => setRecurrenceForm({ ...recurrenceForm, customer_phone: e.target.value })}
+                        placeholder="(21) 99999-9999"
+                        inputMode="tel"
+                        className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                      />
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+                      <label className="block">
+                        <span className="text-sm font-semibold text-stone-700">Frequência *</span>
+                        <select
+                          value={recurrenceForm.frequency}
+                          onChange={(e) => setRecurrenceForm({ ...recurrenceForm, frequency: e.target.value as 'weekly' | 'biweekly' | 'monthly' })}
+                          className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500 bg-white"
+                        >
+                          <option value="weekly">Toda semana</option>
+                          <option value="biweekly">A cada 15 dias</option>
+                          <option value="monthly">Todo mês</option>
+                        </select>
+                      </label>
+                      <label className="block">
+                        <span className="text-sm font-semibold text-stone-700">Nº de sessões *</span>
+                        <input
+                          value={recurrenceForm.occurrences}
+                          onChange={(e) => setRecurrenceForm({ ...recurrenceForm, occurrences: e.target.value })}
+                          placeholder="4"
+                          inputMode="numeric"
+                          className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-sm font-semibold text-stone-700">Primeira sessão *</span>
+                        <input
+                          type="date"
+                          value={recurrenceForm.start_date}
+                          onChange={(e) => setRecurrenceForm({ ...recurrenceForm, start_date: e.target.value })}
+                          className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-sm font-semibold text-stone-700">Horário *</span>
+                        <input
+                          type="time"
+                          value={recurrenceForm.start_time}
+                          onChange={(e) => setRecurrenceForm({ ...recurrenceForm, start_time: e.target.value })}
+                          className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                        />
+                      </label>
+                    </div>
+                    <label className="block mb-4">
+                      <span className="text-sm font-semibold text-stone-700">Pagamento preferido</span>
+                      <select
+                        value={recurrenceForm.payment_method}
+                        onChange={(e) => setRecurrenceForm({ ...recurrenceForm, payment_method: e.target.value as 'pix' | 'card' })}
+                        className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500 bg-white"
+                      >
+                        <option value="pix">Pix</option>
+                        <option value="card">Cartão</option>
+                      </select>
+                    </label>
+                    <div className="flex gap-2">
+                      <button type="submit" className="flex-1 bg-brand-600 text-white font-semibold rounded-full py-2.5">
+                        Criar série
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCreatingRecurrence(false)}
+                        className="flex-1 bg-white border border-stone-300 font-semibold rounded-full py-2.5"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                <div className="space-y-3 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
+                  {recurrences.map((r) => (
+                    <div key={r.id} className="bg-white rounded-2xl border border-stone-200 p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="font-semibold text-stone-900">
+                            {r.customer_name}{' '}
+                            {r.status === 'cancelled' && (
+                              <span className="text-xs bg-stone-200 text-stone-600 rounded-full px-2 py-0.5">cancelada</span>
+                            )}
+                          </p>
+                          <p className="text-sm text-stone-500">
+                            {`${r.service_name}${r.professional_name ? ` • ${r.professional_name}` : ''} • ${r.frequency === 'weekly' ? 'toda semana' : r.frequency === 'biweekly' ? 'a cada 15 dias' : 'todo mês'} • ${r.occurrences}x às ${r.start_time.slice(0, 5)}`}
+                          </p>
+                          <p className="text-xs text-stone-400 mt-1">
+                            {r.total ?? 0} agendamentos • {r.confirmed ?? 0} confirmados • {r.pending ?? 0} pendentes
+                            {' '}• desde {formatDateLong(r.start_date)}
+                          </p>
+                        </div>
+                        <div className="flex flex-col gap-1 shrink-0">
+                          <button
+                            onClick={() => toggleRecurrenceOccurrences(r.id)}
+                            className="text-sm font-semibold text-brand-700"
+                          >
+                            {expandedRecurrence === r.id ? 'Ocultar' : 'Ver sessões'}
+                          </button>
+                          {r.status === 'active' && (
+                            <button
+                              onClick={() => handleCancelRecurrence(r.id)}
+                              className="text-sm font-semibold text-red-600"
+                            >
+                              Cancelar série
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      {expandedRecurrence === r.id && (
+                        <div className="mt-3 space-y-1 border-t border-stone-100 pt-2">
+                          {recurrenceOccurrences.map((o) => (
+                            <p key={o.booking_id} className="text-sm text-stone-600">
+                              {formatDateLong(o.booking_date)} às {o.start_time.slice(0, 5)} —{' '}
+                              <span className="font-semibold">
+                                {o.status === 'confirmed' ? 'Confirmado' : o.status === 'pending' ? 'Aguardando sinal' : o.status === 'completed' ? 'Concluído' : o.status === 'cancelled' ? 'Cancelado' : o.status}
+                              </span>
+                            </p>
+                          ))}
+                          {recurrenceOccurrences.length === 0 && (
+                            <p className="text-sm text-stone-500">Nenhum agendamento nesta série.</p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                  {recurrences.length === 0 && (
+                    <p className="text-sm text-stone-500">Nenhuma série recorrente ainda.</p>
+                  )}
+                </div>
+              </>
+            )}
+          </section>
+        )}
+
+        {/* CAIXA (financeiro completo: entradas/saídas, comissões, fechamento) */}
+        {tab === 'caixa' && (
+          <section className="mt-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h2 className="font-semibold text-stone-900">
+                {cashFrom && cashTo ? `${brDate(cashFrom)} a ${brDate(cashTo)}` : 'Caixa'}
+              </h2>
+              <button
+                onClick={exportCashCSV}
+                disabled={cashMovements.length === 0}
+                className="text-xs font-semibold bg-brand-700 text-cream rounded-full px-4 py-2 shrink-0 disabled:opacity-60"
+              >
+                Exportar CSV
+              </button>
+            </div>
+            <div className="flex gap-2 flex-wrap mb-3">
+              {(
+                [
+                  ['hoje', 'Hoje'],
+                  ['semana', 'Semana'],
+                  ['mes', 'Mês'],
+                  ['mes_anterior', 'Mês anterior'],
+                  ['personalizado', 'Personalizado'],
+                ] as [Period, string][]
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  onClick={() => applyCashPeriod(key)}
+                  className={`px-3.5 py-1.5 rounded-full text-sm font-semibold whitespace-nowrap ${
+                    cashPeriod === key ? 'bg-gold-500 text-ink' : 'bg-white border border-stone-200 text-stone-700'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {cashPeriod === 'personalizado' && (
+              <div className="flex items-end gap-2 mb-3">
+                <label className="text-xs font-semibold text-stone-600">
+                  De
+                  <input
+                    type="date"
+                    value={cashCustomFrom}
+                    onChange={(e) => setCashCustomFrom(e.target.value)}
+                    className="mt-1 block rounded-xl border border-stone-300 px-3 py-2 outline-none focus:border-brand-500"
+                  />
+                </label>
+                <label className="text-xs font-semibold text-stone-600">
+                  Até
+                  <input
+                    type="date"
+                    value={cashCustomTo}
+                    onChange={(e) => setCashCustomTo(e.target.value)}
+                    className="mt-1 block rounded-xl border border-stone-300 px-3 py-2 outline-none focus:border-brand-500"
+                  />
+                </label>
+                <button
+                  onClick={() => applyCashPeriod('personalizado')}
+                  className="bg-brand-600 text-white text-sm font-semibold rounded-full px-4 py-2"
+                >
+                  Aplicar
+                </button>
+              </div>
+            )}
+
+            {!financeAvailable ? (
+              <p className="text-sm text-stone-600 bg-cream rounded-xl border border-stone-200 p-4">
+                {financeError || 'Caixa ainda não liberado.'}
+                <br />
+                <span className="text-xs text-stone-500">
+                  As comissões são geradas sozinhas quando um atendimento é concluído — a taxa
+                  de cada profissional é configurada na aba Profissionais.
+                </span>
+              </p>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+                  <div className="bg-white rounded-2xl border border-stone-200 p-4">
+                    <p className="text-xs text-stone-500">Entradas no período</p>
+                    <p className="text-lg font-bold text-green-700">{brl(financeSummary?.total_in ?? 0)}</p>
+                  </div>
+                  <div className="bg-white rounded-2xl border border-stone-200 p-4">
+                    <p className="text-xs text-stone-500">Saídas no período</p>
+                    <p className="text-lg font-bold text-red-700">{brl(financeSummary?.total_out ?? 0)}</p>
+                  </div>
+                  <div className="bg-white rounded-2xl border border-stone-200 p-4">
+                    <p className="text-xs text-stone-500">Saldo do caixa</p>
+                    <p className="text-lg font-bold text-stone-900">{brl(financeSummary?.balance ?? 0)}</p>
+                  </div>
+                  <div className="bg-white rounded-2xl border border-stone-200 p-4">
+                    <p className="text-xs text-stone-500">Comissões a pagar</p>
+                    <p className="text-lg font-bold text-stone-900">{brl(financeSummary?.pending_commissions ?? 0)}</p>
+                  </div>
+                </div>
+                <div className="bg-white rounded-2xl border border-stone-200 p-4 mb-4 text-sm text-stone-600">
+                  <p>Sinais recebidos no período (referência): <span className="font-semibold text-stone-900">{brl(financeSummary?.signals_received ?? 0)}</span></p>
+                  <p>A receber no estúdio no período (referência): <span className="font-semibold text-stone-900">{brl(financeSummary?.to_receive_at_studio ?? 0)}</span></p>
+                  <p className="text-xs text-stone-400 mt-1">
+                    Os sinais entram no Mercado Pago, não no caixa — por isso são só referência.
+                    O saldo do caixa é só entradas menos saídas manuais.
+                  </p>
+                </div>
+
+                {(financeSummary?.by_category ?? []).length > 0 && (
+                  <div className="bg-white rounded-2xl border border-stone-200 p-4 mb-4">
+                    <h3 className="font-semibold text-stone-900 mb-2">Por categoria</h3>
+                    {financeSummary!.by_category.map((c) => (
+                      <p key={`${c.kind}-${c.category}`} className="text-sm text-stone-600 flex justify-between">
+                        <span>{c.kind === 'in' ? 'Entrada' : 'Saída'} — {c.category}</span>
+                        <span className="font-semibold text-stone-900">{brl(c.total)}</span>
+                      </p>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="font-semibold text-stone-900">Movimentações</h3>
+                  <button
+                    onClick={() => setCreatingCashMovement(true)}
+                    className="text-sm font-semibold bg-brand-600 text-white rounded-full px-4 py-2"
+                  >
+                    + Nova movimentação
+                  </button>
+                </div>
+
+                {creatingCashMovement && (
+                  <form onSubmit={submitCashMovementForm} className="bg-white rounded-2xl border border-brand-300 p-4 mb-4">
+                    <h3 className="font-semibold text-stone-900 mb-3">Nova movimentação</h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
+                      <label className="block">
+                        <span className="text-sm font-semibold text-stone-700">Tipo *</span>
+                        <select
+                          value={cashMovementForm.kind}
+                          onChange={(e) => setCashMovementForm({ ...cashMovementForm, kind: e.target.value as 'in' | 'out' })}
+                          className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500 bg-white"
+                        >
+                          <option value="in">Entrada</option>
+                          <option value="out">Saída</option>
+                        </select>
+                      </label>
+                      <label className="block">
+                        <span className="text-sm font-semibold text-stone-700">Valor (R$) *</span>
+                        <input
+                          value={cashMovementForm.amount}
+                          onChange={(e) => setCashMovementForm({ ...cashMovementForm, amount: e.target.value })}
+                          placeholder="0,00"
+                          inputMode="decimal"
+                          className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                        />
+                      </label>
+                    </div>
+                    <label className="block mb-3">
+                      <span className="text-sm font-semibold text-stone-700">Categoria *</span>
+                      <input
+                        value={cashMovementForm.category}
+                        onChange={(e) => setCashMovementForm({ ...cashMovementForm, category: e.target.value })}
+                        list="cash-categories"
+                        className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                      />
+                      <datalist id="cash-categories">
+                        <option value="Venda de produto" />
+                        <option value="Compra de material" />
+                        <option value="Pagamento de comissão" />
+                        <option value="Retirada" />
+                        <option value="Taxa" />
+                        <option value="Outros" />
+                      </datalist>
+                    </label>
+                    <label className="block mb-3">
+                      <span className="text-sm font-semibold text-stone-700">Descrição</span>
+                      <input
+                        value={cashMovementForm.description}
+                        onChange={(e) => setCashMovementForm({ ...cashMovementForm, description: e.target.value })}
+                        placeholder="Ex.: venda de cola 5ml"
+                        className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                      />
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+                      <label className="block">
+                        <span className="text-sm font-semibold text-stone-700">Data</span>
+                        <input
+                          type="date"
+                          value={cashMovementForm.movement_date}
+                          onChange={(e) => setCashMovementForm({ ...cashMovementForm, movement_date: e.target.value })}
+                          className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-sm font-semibold text-stone-700">Pagamento</span>
+                        <select
+                          value={cashMovementForm.payment_method}
+                          onChange={(e) => setCashMovementForm({ ...cashMovementForm, payment_method: e.target.value as 'pix' | 'card' | 'cash' })}
+                          className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500 bg-white"
+                        >
+                          <option value="cash">Dinheiro</option>
+                          <option value="pix">Pix</option>
+                          <option value="card">Cartão</option>
+                        </select>
+                      </label>
+                    </div>
+                    <label className="block mb-4">
+                      <span className="text-sm font-semibold text-stone-700">Profissional (opcional)</span>
+                      <select
+                        value={cashMovementForm.professional_id}
+                        onChange={(e) => setCashMovementForm({ ...cashMovementForm, professional_id: e.target.value })}
+                        className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500 bg-white"
+                      >
+                        <option value="">Nenhuma</option>
+                        {professionals.map((p) => (
+                          <option key={p.id} value={p.id}>{p.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <div className="flex gap-2">
+                      <button type="submit" className="flex-1 bg-brand-600 text-white font-semibold rounded-full py-2.5">
+                        Registrar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCreatingCashMovement(false)}
+                        className="flex-1 bg-white border border-stone-300 font-semibold rounded-full py-2.5"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                <div className="space-y-2 mb-6">
+                  {cashMovements.map((m) => (
+                    <div key={m.id} className="bg-white rounded-xl border border-stone-200 px-4 py-2.5 text-sm flex items-center justify-between gap-2">
+                      <span>
+                        <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold mr-2 ${m.kind === 'in' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>
+                          {m.kind === 'in' ? 'Entrada' : 'Saída'}
+                        </span>
+                        <span className="font-semibold text-stone-900">{brl(m.amount_cents)}</span>
+                        {' '}— {m.category}
+                        {m.description && <span className="text-stone-500"> ({m.description})</span>}
+                        <span className="block text-xs text-stone-400">
+                          {`${brDate(m.movement_date)} • ${m.payment_method === 'cash' ? 'Dinheiro' : m.payment_method === 'pix' ? 'Pix' : 'Cartão'}${m.professional_name ? ` • ${m.professional_name}` : ''}`}
+                        </span>
+                      </span>
+                      <button onClick={() => removeCashMovement(m.id)} className="text-red-600 font-semibold text-xs shrink-0">
+                        Apagar
+                      </button>
+                    </div>
+                  ))}
+                  {cashMovements.length === 0 && (
+                    <p className="text-sm text-stone-500">Nenhuma movimentação no período.</p>
+                  )}
+                </div>
+
+                <h3 className="font-semibold text-stone-900 mb-3">Comissões</h3>
+                <p className="text-xs text-stone-500 mb-3">
+                  Geradas sozinhas ao concluir o atendimento, com a taxa da profissional
+                  (aba Profissionais). Valor = % do preço cheio do serviço.
+                </p>
+                <div className="space-y-2 mb-6">
+                  {commissions.map((c) => (
+                    <div key={c.id} className="bg-white rounded-xl border border-stone-200 px-4 py-2.5 text-sm flex items-center justify-between gap-2">
+                      <span>
+                        <span className="font-semibold text-stone-900">{c.professional_name}</span>
+                        {' '}— {c.service_name} • {c.customer_name} • {brDate(c.booking_date)}
+                        <span className="block text-xs text-stone-400">
+                          {brl(c.amount_cents)} ({String(c.rate_percent).replace('.', ',')}%) •{' '}
+                          {c.status === 'paid' ? 'Paga' : 'A pagar'}
+                        </span>
+                      </span>
+                      <button
+                        onClick={() => toggleCommissionPaid(c)}
+                        className={`text-xs font-semibold rounded-full px-3 py-1.5 shrink-0 ${c.status === 'paid' ? 'bg-stone-200 text-stone-700' : 'bg-green-600 text-white'}`}
+                      >
+                        {c.status === 'paid' ? 'Desfazer' : 'Marcar como paga'}
+                      </button>
+                    </div>
+                  ))}
+                  {commissions.length === 0 && (
+                    <p className="text-sm text-stone-500">Nenhuma comissão no período.</p>
+                  )}
+                </div>
+
+                <h3 className="font-semibold text-stone-900 mb-3">Fechamento de caixa</h3>
+                <p className="text-xs text-stone-500 mb-3">
+                  Confere o que o caixa deveria ter (entradas menos saídas do período) com o
+                  que foi contado no fim do dia. A diferença fica registrada.
+                </p>
+                <form onSubmit={submitClosureForm} className="bg-white rounded-2xl border border-stone-200 p-4 mb-4">
+                  <p className="text-sm text-stone-600 mb-3">
+                    Período: <span className="font-semibold text-stone-900">{brDate(cashFrom)} a {brDate(cashTo)}</span>
+                    {' '}• Esperado: <span className="font-semibold text-stone-900">{brl(financeSummary?.balance ?? 0)}</span>
+                  </p>
+                  <label className="block mb-3">
+                    <span className="text-sm font-semibold text-stone-700">Valor contado no caixa (R$) *</span>
+                    <input
+                      value={closureForm.counted}
+                      onChange={(e) => setClosureForm({ ...closureForm, counted: e.target.value })}
+                      placeholder="0,00"
+                      inputMode="decimal"
+                      className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                    />
+                  </label>
+                  <label className="block mb-4">
+                    <span className="text-sm font-semibold text-stone-700">Observação</span>
+                    <input
+                      value={closureForm.note}
+                      onChange={(e) => setClosureForm({ ...closureForm, note: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                    />
+                  </label>
+                  <button type="submit" className="w-full bg-brand-600 text-white font-semibold rounded-full py-2.5">
+                    Registrar fechamento
+                  </button>
+                  {lastClosure && (
+                    <p className="text-sm mt-3">
+                      Último fechamento: esperado {brl(lastClosure.expected)} • diferença{' '}
+                      <span className={`font-semibold ${lastClosure.difference === 0 ? 'text-green-700' : 'text-red-700'}`}>
+                        {brl(lastClosure.difference)}
+                      </span>
+                    </p>
+                  )}
+                </form>
+                <div className="space-y-2">
+                  {cashClosures.map((cl) => (
+                    <div key={cl.id} className="bg-white rounded-xl border border-stone-200 px-4 py-2.5 text-sm">
+                      <span className="font-semibold text-stone-900">
+                        {brDate(cl.start_date)} a {brDate(cl.end_date)}
+                      </span>
+                      {' '}— esperado {brl(cl.expected_cents)} • contado {brl(cl.counted_cents)} • diferença{' '}
+                      <span className={`font-semibold ${cl.difference_cents === 0 ? 'text-green-700' : 'text-red-700'}`}>
+                        {brl(cl.difference_cents)}
+                      </span>
+                      {cl.note && <span className="block text-xs text-stone-400">{cl.note}</span>}
+                    </div>
+                  ))}
+                  {cashClosures.length === 0 && (
+                    <p className="text-sm text-stone-500">Nenhum fechamento registrado.</p>
+                  )}
+                </div>
+              </>
+            )}
+          </section>
+        )}
+
+        {/* CLIENTES (bloqueio, faltosos, perdidos, QR) */}
+        {tab === 'clientes' && (
+          <section className="mt-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h2 className="font-semibold text-stone-900">Clientes cadastradas ({registeredClients.length})</h2>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  className="text-sm font-semibold bg-brand-600 text-white rounded-full px-4 py-2"
+                >
+                  Importar clientes
+                </button>
+                <button
+                  onClick={handleExport}
+                  className="text-sm font-semibold bg-white border border-stone-300 rounded-full px-4 py-2"
+                >
+                  Exportar clientes
+                </button>
+              </div>
+            </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".csv,text/csv"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) handleImportFile(file);
+              }}
+            />
+            <p className="text-xs text-stone-500 mb-3">
+              Importe o CSV exportado do Agenda Ágil (ou de planilha no mesmo formato) para trazer a base de clientes. A exportação baixa o mesmo formato.
+            </p>
+            {!clientsAvailable ? (
+              <p className="text-sm text-stone-600 bg-cream rounded-xl border border-stone-200 p-4 mb-4">
+                {clientsError || 'Lista de clientes ainda não liberada.'}
+              </p>
+            ) : (
+              <>
+                {importPreview && (
+                  <div className="bg-white rounded-2xl border border-brand-300 p-4 mb-4">
+                    <p className="font-semibold text-stone-900 mb-1">Prévia da importação — {importPreview.fileName}</p>
+                    <p className="text-sm text-stone-600">
+                      {importPreview.total} linha(s) no arquivo •{' '}
+                      <span className="font-semibold text-green-700">{importPreview.newRows.length} nova(s)</span> •{' '}
+                      {importPreview.duplicates} já cadastrada(s) • {importPreview.invalid.length} inválida(s)
+                    </p>
+                    {importPreview.invalid.length > 0 && (
+                      <ul className="text-xs text-red-700 mt-2 space-y-0.5">
+                        {importPreview.invalid.slice(0, 5).map((inv) => (
+                          <li key={inv.line}>Linha {inv.line}: {inv.reason}</li>
+                        ))}
+                        {importPreview.invalid.length > 5 && (
+                          <li>...e mais {importPreview.invalid.length - 5}</li>
+                        )}
+                      </ul>
+                    )}
+                    <p className="text-xs text-stone-500 mt-2">
+                      Só as novas serão importadas. Duplicadas (mesmo WhatsApp) e inválidas são puladas.
+                    </p>
+                    <div className="flex gap-2 mt-3">
+                      <button
+                        onClick={confirmImport}
+                        disabled={importing || importPreview.newRows.length === 0}
+                        className="flex-1 bg-brand-600 text-white font-semibold rounded-full py-2.5 text-sm disabled:bg-stone-300"
+                      >
+                        {importing ? 'Importando...' : `Confirmar importação (${importPreview.newRows.length})`}
+                      </button>
+                      <button
+                        onClick={() => setImportPreview(null)}
+                        className="flex-1 bg-white border border-stone-300 font-semibold rounded-full py-2.5 text-sm"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                )}
+                <input
+                  value={clientSearch}
+                  onChange={(e) => setClientSearch(e.target.value)}
+                  placeholder="Buscar por nome ou WhatsApp..."
+                  className="w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500 mb-3"
+                />
+                <div className="space-y-2 mb-6">
+                  {filteredClients.map((c) => (
+                    <div key={c.id} className="bg-white rounded-xl border border-stone-200 px-4 py-3 text-sm">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="font-semibold text-stone-900">{c.name}</span>
+                        <span className="shrink-0 text-xs font-semibold bg-cream border border-stone-200 text-stone-600 rounded-full px-2 py-0.5">
+                          {c.total_bookings} agendamento(s)
+                        </span>
+                      </div>
+                      <span className="block text-xs text-stone-500 mt-0.5">
+                        {`${c.phone}${c.email ? ` • ${c.email}` : ''}${c.birthday ? ` • nasc. ${brDate(c.birthday)}` : ''}`}
+                      </span>
+                    </div>
+                  ))}
+                  {filteredClients.length === 0 && (
+                    <p className="text-sm text-stone-500">
+                      {registeredClients.length === 0 ? 'Nenhuma cliente cadastrada ainda.' : 'Nenhuma cliente encontrada.'}
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
+
+            <h2 className="font-semibold text-stone-900 mb-3">QR da página pública</h2>
+            <div className="bg-white rounded-2xl border border-stone-200 p-4 mb-6 text-center">
+              {qrDataUrl ? (
+                <img src={qrDataUrl} alt="QR code da página de agendamento" className="w-48 h-48 mx-auto" />
+              ) : (
+                <p className="text-sm text-stone-500 py-10">Gerando QR...</p>
+              )}
+              <p className="text-sm text-stone-600 mt-2 break-all">{window.location.origin}</p>
+              <p className="text-xs text-stone-400 mt-1">
+                Imprima e cole no estúdio ou coloque na bio do Instagram — a cliente aponta
+                a câmera e cai direto na página de agendamento.
+              </p>
+              <div className="flex gap-2 mt-3">
+                <a
+                  href={qrDataUrl || undefined}
+                  download="qr-agendamento-rafinha.png"
+                  className={`flex-1 text-center text-sm font-semibold rounded-full py-2.5 ${qrDataUrl ? 'bg-brand-600 text-white' : 'bg-stone-200 text-stone-400'}`}
+                >
+                  Baixar QR (PNG)
+                </a>
+                <button
+                  onClick={() => {
+                    navigator.clipboard?.writeText(window.location.origin).then(() => flash('Link copiado.'));
+                  }}
+                  className="flex-1 bg-white border border-stone-300 text-sm font-semibold rounded-full py-2.5"
+                >
+                  Copiar link
+                </button>
+              </div>
+            </div>
+
+            <h2 className="font-semibold text-stone-900 mb-3">Clientes bloqueadas</h2>
+            <p className="text-xs text-stone-500 mb-3">
+              Uma cliente bloqueada não consegue agendar pelo site — vê um aviso para falar
+              com o estúdio. A admin ainda pode agendar para ela.
+            </p>
+            {!blockedAvailable ? (
+              <p className="text-sm text-stone-600 bg-cream rounded-xl border border-stone-200 p-4 mb-4">
+                {blockedError || 'Bloqueio ainda não liberado.'}
+              </p>
+            ) : (
+              <>
+                <form onSubmit={submitBlockForm} className="bg-white rounded-2xl border border-stone-200 p-4 mb-4">
+                  <label className="block mb-3">
+                    <span className="text-sm font-semibold text-stone-700">Nome da cliente *</span>
+                    <input
+                      value={blockForm.customer_name}
+                      onChange={(e) => setBlockForm({ ...blockForm, customer_name: e.target.value })}
+                      placeholder="Nome da cliente"
+                      className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                    />
+                  </label>
+                  <label className="block mb-3">
+                    <span className="text-sm font-semibold text-stone-700">WhatsApp *</span>
+                    <input
+                      value={blockForm.customer_phone}
+                      onChange={(e) => setBlockForm({ ...blockForm, customer_phone: e.target.value })}
+                      placeholder="(21) 99999-9999"
+                      inputMode="tel"
+                      className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                    />
+                  </label>
+                  <label className="block mb-4">
+                    <span className="text-sm font-semibold text-stone-700">Motivo</span>
+                    <input
+                      value={blockForm.reason}
+                      onChange={(e) => setBlockForm({ ...blockForm, reason: e.target.value })}
+                      placeholder="Ex.: 3 faltas seguidas sem aviso"
+                      className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                    />
+                  </label>
+                  <button type="submit" className="w-full bg-red-600 text-white font-semibold rounded-full py-2.5">
+                    Bloquear cliente
+                  </button>
+                </form>
+                <div className="space-y-2 mb-6">
+                  {blockedClients.map((c) => (
+                    <div key={c.id} className="bg-white rounded-xl border border-stone-200 px-4 py-2.5 text-sm flex items-center justify-between gap-2">
+                      <span>
+                        <span className="font-semibold text-stone-900">{c.customer_name}</span>
+                        <span className="block text-xs text-stone-400">
+                          {`${c.customer_phone} • desde ${new Date(c.blocked_at).toLocaleDateString('pt-BR')}${c.reason ? ` • ${c.reason}` : ''}`}
+                        </span>
+                      </span>
+                      <button
+                        onClick={() => handleUnblock(c.id, c.customer_name)}
+                        className="text-sm font-semibold text-brand-700 shrink-0"
+                      >
+                        Desbloquear
+                      </button>
+                    </div>
+                  ))}
+                  {blockedClients.length === 0 && (
+                    <p className="text-sm text-stone-500 mb-6">Nenhuma cliente bloqueada.</p>
+                  )}
+                </div>
+              </>
+            )}
+
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="font-semibold text-stone-900">Faltosos e perdidos</h2>
+              <select
+                value={clientDays}
+                onChange={(e) => {
+                  const days = Number(e.target.value);
+                  setClientDays(days);
+                  loadClients(days);
+                }}
+                className="rounded-full border border-stone-300 bg-white px-3 py-1.5 text-sm font-semibold"
+              >
+                <option value={30}>Últimos 30 dias</option>
+                <option value={60}>Últimos 60 dias</option>
+                <option value={90}>Últimos 90 dias</option>
+              </select>
+            </div>
+            <h3 className="font-semibold text-stone-900 mb-2">Não compareceram ({noShowClients.length})</h3>
+            <div className="space-y-2 mb-6">
+              {noShowClients.map((c) => (
+                <div key={c.customer_phone} className="bg-white rounded-xl border border-stone-200 px-4 py-2.5 text-sm">
+                  <span className="font-semibold text-stone-900">{c.customer_name}</span>
+                  {' '}— {c.total}x • última falta em {brDate(c.last_date)} ({c.last_service})
+                </div>
+              ))}
+              {noShowClients.length === 0 && (
+                <p className="text-sm text-stone-500">Nenhuma falta no período.</p>
+              )}
+            </div>
+            <h3 className="font-semibold text-stone-900 mb-2">
+              Perdidos — sem vir há mais de {clientDays} dias ({lostClients.length})
+            </h3>
+            <p className="text-xs text-stone-500 mb-3">
+              Clientes cuja última visita passou do prazo e sem agendamento futuro.
+              Chame no WhatsApp para recuperar.
+            </p>
+            <div className="space-y-2">
+              {lostClients.map((c) => (
+                <div key={c.customer_phone} className="bg-white rounded-xl border border-stone-200 px-4 py-2.5 text-sm flex items-center justify-between gap-2">
+                  <span>
+                    <span className="font-semibold text-stone-900">{c.customer_name}</span>
+                    <span className="block text-xs text-stone-400">
+                      Última visita {brDate(c.last_date)} ({c.last_service}) • {c.total_bookings} agendamento(s) no total
+                    </span>
+                  </span>
+                  <a
+                    href={lostClientWhatsAppUrl(c)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-xs font-semibold bg-green-600 text-white rounded-full px-3 py-1.5 shrink-0"
+                  >
+                    Chamar no WhatsApp
+                  </a>
+                </div>
+              ))}
+              {lostClients.length === 0 && (
+                <p className="text-sm text-stone-500">Nenhuma cliente perdida no período.</p>
+              )}
+            </div>
+          </section>
+        )}
+
+        {tab === 'professionals' && (
+          <section className="mt-5">
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="font-semibold text-stone-900">Profissionais do estúdio</h2>
+              <button
+                onClick={() => openProfessionalForm()}
+                className="text-sm font-semibold bg-brand-600 text-white rounded-full px-4 py-2"
+              >
+                + Nova profissional
+              </button>
+            </div>
+            <p className="text-xs text-stone-400 mb-3">
+              Cada serviço pertence a uma profissional. Desativar uma profissional tira os
+              serviços dela do site até ela voltar.
+            </p>
+            <div className="space-y-3 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
+              {professionals.map((p) => (
+                <div key={p.id} className="bg-white rounded-2xl border border-stone-200 p-4 flex items-start justify-between gap-3">
+                  <div>
+                    <p className="font-semibold text-stone-900">
+                      {p.name}{' '}
+                      {p.active === false && (
+                        <span className="text-xs bg-stone-200 text-stone-600 rounded-full px-2 py-0.5">inativa</span>
+                      )}
+                    </p>
+                    {p.title && <p className="text-sm text-stone-500">{p.title}</p>}
+                    {p.whatsapp && (
+                      <p className="text-sm text-stone-500">WhatsApp: {maskPhone(p.whatsapp)}</p>
+                    )}
+                  </div>
+                  <button onClick={() => openProfessionalForm(p)} className="text-sm font-semibold text-brand-700 shrink-0">
+                    Editar
+                  </button>
+                </div>
+              ))}
+              {professionals.length === 0 && (
+                <p className="text-sm text-stone-500">Nenhuma profissional cadastrada.</p>
+              )}
+            </div>
+
+            {editingProfessional !== null && (
+              <form onSubmit={submitProfessionalForm} className="bg-white rounded-2xl border border-brand-300 p-4 mt-4">
+                <h3 className="font-semibold text-stone-900 mb-3">
+                  {editingProfessional.id ? 'Editar profissional' : 'Nova profissional'}
+                </h3>
+                <label className="block mb-3">
+                  <span className="text-sm font-semibold text-stone-700">Nome *</span>
+                  <input
+                    value={professionalForm.name}
+                    onChange={(e) => setProfessionalForm({ ...professionalForm, name: e.target.value })}
+                    placeholder="Ex.: Ana Souza"
+                    className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                  />
+                </label>
+                <label className="block mb-3">
+                  <span className="text-sm font-semibold text-stone-700">Cargo / especialidade</span>
+                  <input
+                    value={professionalForm.title}
+                    onChange={(e) => setProfessionalForm({ ...professionalForm, title: e.target.value })}
+                    placeholder="Ex.: Lash designer"
+                    className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                  />
+                </label>
+                <label className="block mb-3">
+                  <span className="text-sm font-semibold text-stone-700">WhatsApp da profissional</span>
+                  <input
+                    value={professionalForm.whatsapp}
+                    onChange={(e) => setProfessionalForm({ ...professionalForm, whatsapp: maskPhone(e.target.value) })}
+                    placeholder="(21) 99999-8888"
+                    inputMode="tel"
+                    className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                  />
+                  <span className="text-xs text-stone-500">
+                    É para este número que vai a mensagem de confirmação dos agendamentos
+                    dela. Sem ele, o botão de confirmar aponta para o WhatsApp do estúdio.
+                  </span>
+                </label>
+                <label className="block mb-3">
+                  <span className="text-sm font-semibold text-stone-700">Ordem de exibição</span>
+                  <input
+                    value={professionalForm.sort_order}
+                    onChange={(e) => setProfessionalForm({ ...professionalForm, sort_order: e.target.value })}
+                    placeholder="1"
+                    inputMode="numeric"
+                    className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                  />
+                </label>
+                <label className="block mb-3">
+                  <span className="text-sm font-semibold text-stone-700">Comissão por atendimento concluído (%)</span>
+                  <input
+                    value={professionalForm.commission_rate}
+                    onChange={(e) => setProfessionalForm({ ...professionalForm, commission_rate: e.target.value })}
+                    placeholder="0"
+                    inputMode="decimal"
+                    className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2.5 outline-none focus:border-brand-500"
+                  />
+                  <span className="text-xs text-stone-500">
+                    % do valor cheio do serviço, gerada sozinha ao concluir o atendimento. 0 = sem comissão.
+                  </span>
+                </label>
+                <label className="flex items-center gap-2 text-sm text-stone-700 mb-4">
+                  <input
+                    type="checkbox"
+                    checked={professionalForm.active}
+                    onChange={(e) => setProfessionalForm({ ...professionalForm, active: e.target.checked })}
+                  />
+                  Profissional ativa (aparece no site)
+                </label>
+                <div className="flex gap-2">
+                  <button type="submit" className="flex-1 bg-brand-600 text-white font-semibold rounded-full py-2.5">
+                    Salvar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingProfessional(null)}
+                    className="flex-1 bg-white border border-stone-300 font-semibold rounded-full py-2.5"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
+        )}
+
+        {/* HORÁRIOS */}
+        {tab === 'hours' && (
+          <section className="mt-5">
+            <h2 className="font-semibold text-stone-900 mb-3">Dias e horários de atendimento</h2>
+            <div className="space-y-2">
+              {hours.map((h) => (
+                <div key={h.weekday} className="bg-white rounded-2xl border border-stone-200 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-stone-800">{WEEKDAYS_FULL[h.weekday]}</span>
+                    <label className="flex items-center gap-1.5 text-sm shrink-0">
+                      <input
+                        type="checkbox"
+                        checked={h.is_open}
+                        onChange={(e) =>
+                          setHours(hours.map((x) => (x.weekday === h.weekday ? { ...x, is_open: e.target.checked } : x)))
+                        }
+                      />
+                      Aberto
+                    </label>
+                  </div>
+                  <div className="flex items-center gap-2 mt-2.5">
+                    <input
+                      type="time"
+                      value={h.start_time}
+                      disabled={!h.is_open}
+                      onChange={(e) =>
+                        setHours(hours.map((x) => (x.weekday === h.weekday ? { ...x, start_time: e.target.value } : x)))
+                      }
+                      className="flex-1 min-w-0 rounded-lg border border-stone-300 px-2 py-1.5 text-sm disabled:opacity-40"
+                    />
+                    <span className="text-sm text-stone-400 shrink-0">às</span>
+                    <input
+                      type="time"
+                      value={h.end_time}
+                      disabled={!h.is_open}
+                      onChange={(e) =>
+                        setHours(hours.map((x) => (x.weekday === h.weekday ? { ...x, end_time: e.target.value } : x)))
+                      }
+                      className="flex-1 min-w-0 rounded-lg border border-stone-300 px-2 py-1.5 text-sm disabled:opacity-40"
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+            <button onClick={submitHours} className="mt-4 w-full bg-brand-600 text-white font-semibold rounded-full py-3">
+              Salvar horários
+            </button>
+          </section>
+        )}
+
+        {/* FINANCEIRO */}
+        {tab === 'finance' && (
+          <section className="mt-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h2 className="font-semibold text-stone-900">
+                {rangeFrom && rangeTo
+                  ? `${brDate(rangeFrom)} a ${brDate(rangeTo)}`
+                  : 'Faturamento'}
+              </h2>
+              <button
+                onClick={exportCsv}
+                disabled={rangeBookings.length === 0}
+                className="text-xs font-semibold bg-brand-700 text-cream rounded-full px-4 py-2 shrink-0 disabled:opacity-60"
+              >
+                Exportar CSV
+              </button>
+            </div>
+            <div className="flex gap-2 flex-wrap mb-3">
+              {(
+                [
+                  ['hoje', 'Hoje'],
+                  ['semana', 'Semana'],
+                  ['mes', 'Mês'],
+                  ['mes_anterior', 'Mês anterior'],
+                  ['personalizado', 'Personalizado'],
+                ] as [Period, string][]
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  onClick={() => applyPeriod(key)}
+                  className={`px-3.5 py-1.5 rounded-full text-sm font-semibold whitespace-nowrap ${
+                    period === key ? 'bg-gold-500 text-ink' : 'bg-white border border-stone-200 text-stone-700'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {period === 'personalizado' && (
+              <div className="flex items-end gap-2 mb-3">
+                <label className="text-xs font-semibold text-stone-600">
+                  De
+                  <input
+                    type="date"
+                    value={customFrom}
+                    onChange={(e) => setCustomFrom(e.target.value)}
+                    className="mt-1 block rounded-xl border border-stone-300 px-3 py-2 outline-none focus:border-brand-500"
+                  />
+                </label>
+                <label className="text-xs font-semibold text-stone-600">
+                  Até
+                  <input
+                    type="date"
+                    value={customTo}
+                    onChange={(e) => setCustomTo(e.target.value)}
+                    className="mt-1 block rounded-xl border border-stone-300 px-3 py-2 outline-none focus:border-brand-500"
+                  />
+                </label>
+                <button
+                  onClick={() => applyPeriod('personalizado')}
+                  className="bg-brand-700 text-cream text-sm font-semibold rounded-full px-4 py-2"
+                >
+                  Aplicar
+                </button>
+              </div>
+            )}
+            {loadingRange && <p className="text-sm text-stone-500 mb-3">Carregando...</p>}
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="bg-white rounded-2xl border border-stone-200 p-4 text-center">
+                <p className="text-xs text-stone-500">Faturamento</p>
+                <p className="font-display font-semibold text-lg text-green-700">{brl(faturamentoCents)}</p>
+              </div>
+              <div className="bg-white rounded-2xl border border-stone-200 p-4 text-center">
+                <p className="text-xs text-stone-500">Sinais recebidos</p>
+                <p className="font-display font-semibold text-lg text-brand-700">{brl(sinaisRecebidosCents)}</p>
+              </div>
+              <div className="bg-white rounded-2xl border border-stone-200 p-4 text-center">
+                <p className="text-xs text-stone-500">A receber no estúdio</p>
+                <p className="font-display font-semibold text-lg text-gold-700">{brl(aReceberCents)}</p>
+              </div>
+              <div className="bg-white rounded-2xl border border-stone-200 p-4 text-center">
+                <p className="text-xs text-stone-500">Ticket médio</p>
+                <p className="font-display font-semibold text-lg">{brl(ticketMedioCents)}</p>
+              </div>
+            </div>
+            <p className="text-xs text-stone-500 mt-3">
+              {rangeBookings.length} agendamento(s) • {countByStatus('completed')} concluído(s) •{' '}
+              {countByStatus('cancelled')} cancelado(s) • {countByStatus('no_show')} não compareceu(ram) •{' '}
+              {pendingCount} aguardando sinal.
+            </p>
+            <p className="text-xs text-stone-400 mt-1">
+              Faturamento = soma do preço dos serviços concluídos. O restante é recebido no
+              dia, no estúdio — este painel não controla esse recebimento.
+            </p>
+
+            <h3 className="font-semibold text-stone-900 mt-6 mb-2">Faturamento por dia</h3>
+            {chartData.length === 0 ? (
+              <p className="text-sm text-stone-500">
+                Sem serviços concluídos neste período — marque os atendimentos como
+                "Concluído" na aba Agenda para o faturamento aparecer.
+              </p>
+            ) : (
+              <div className="bg-white rounded-2xl border border-stone-200 p-4">
+                <svg
+                  viewBox="0 0 600 190"
+                  className="w-full"
+                  role="img"
+                  aria-label="Gráfico de faturamento por dia"
+                >
+                  {chartData.map((d, i) => {
+                    const barW = Math.max(14, Math.min(48, 560 / chartData.length - 6));
+                    const x = 20 + i * (560 / chartData.length) + (560 / chartData.length - barW) / 2;
+                    const h = chartMax > 0 ? Math.max(4, (d.value / chartMax) * 130) : 0;
+                    return (
+                      <g key={d.key}>
+                        <rect x={x} y={150 - h} width={barW} height={h} rx={3} fill="#B8923A" />
+                        <text x={x + barW / 2} y={145 - h} textAnchor="middle" fontSize="10" fill="#2A1D14">
+                          {d.value >= 1000 ? `R$ ${(d.value / 100).toFixed(0)}` : ''}
+                        </text>
+                        <text x={x + barW / 2} y={168} textAnchor="middle" fontSize="10" fill="#78716c">
+                          {d.label}
+                        </text>
+                      </g>
+                    );
+                  })}
+                  <line x1="10" y1="150" x2="590" y2="150" stroke="#e7e5e4" strokeWidth="1" />
+                </svg>
+                <p className="text-xs text-stone-500 text-center">
+                  {chartData.length > 1
+                    ? `Total no período: ${brl(faturamentoCents)}`
+                    : `Total em ${brDate(rangeFrom)}: ${brl(faturamentoCents)}`}
+                </p>
+              </div>
+            )}
+
+            <h3 className="font-semibold text-stone-900 mt-6 mb-2">Serviços mais agendados</h3>
+            {serviceRanking.length === 0 ? (
+              <p className="text-sm text-stone-500">Sem serviços concluídos neste período.</p>
+            ) : (
+              <div className="space-y-2">
+                {serviceRanking.map((s, i) => (
+                  <div
+                    key={s.name}
+                    className="bg-white rounded-xl border border-stone-200 px-4 py-3 flex items-center justify-between gap-3 text-sm"
+                  >
+                    <span className="min-w-0">
+                      <strong className="text-stone-900">{i + 1}. {s.name}</strong>
+                      <span className="block text-xs text-stone-500">
+                        {s.count} agendamento(s) concluído(s)
+                      </span>
+                    </span>
+                    <span className="font-semibold text-brand-700 shrink-0">{brl(s.revenue)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <h3 className="font-semibold text-stone-900 mt-6 mb-2">Repasses</h3>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="bg-white rounded-2xl border border-stone-200 p-4 text-center">
+                <p className="text-xs text-stone-500">Sinais a repassar</p>
+                <p className="font-display font-semibold text-lg text-amber-700">{brl(toPayoutCents)}</p>
+              </div>
+              <div className="bg-white rounded-2xl border border-stone-200 p-4 text-center">
+                <p className="text-xs text-stone-500">Já repassado</p>
+                <p className="font-display font-semibold text-lg text-green-700">{brl(paidOutCents)}</p>
+              </div>
+              <div className="bg-white rounded-2xl border border-stone-200 p-4 text-center">
+                <p className="text-xs text-stone-500">Taxas de serviço</p>
+                <p className="font-display font-semibold text-lg text-gold-700">{brl(totalFeesCents)}</p>
+              </div>
+              <div className="bg-white rounded-2xl border border-stone-200 p-4 text-center">
+                <p className="text-xs text-stone-500">Estornos</p>
+                <p className="font-display font-semibold text-lg text-red-700">{brl(totalRefundsCents)}</p>
+              </div>
+            </div>
+            <p className="text-xs text-stone-400 mt-3">
+              Os sinais entram na conta do administrador e precisam ser repassados à Rafinha.
+            </p>
+
+            <h3 className="font-semibold text-stone-900 mt-6 mb-2">Pagamentos aprovados — repasse</h3>
+            {payoutError && (
+              <div className="bg-red-50 border border-red-200 text-red-700 text-sm rounded-xl px-4 py-3 mb-3">
+                {payoutError}
+              </div>
+            )}
+            <div className="space-y-2">
+              {approvedPayments.map((b) => {
+                const refunded = isRefunded(b);
+                const passed = b.payout_status === 'repassado';
+                const fee = feeOf(b);
+                return (
+                  <div key={b.booking_id} className="bg-white rounded-xl border border-stone-200 px-4 py-3 text-sm">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-stone-900">{b.customer_name} • {b.service_name}</p>
+                        {b.professional_name && (
+                          <p className="text-stone-500">com {b.professional_name}</p>
+                        )}
+                        <p className="text-stone-500">
+                          {b.booking_date.split('-').reverse().join('/')} às {b.start_time}
+                        </p>
+                        <p className="text-stone-600 mt-1">
+                          Sinal {brl(b.deposit_amount_cents)}
+                          {fee > 0 && <> • Taxa {brl(fee)}</>}
+                          {' • '}Total pago{' '}
+                          <strong className="text-stone-900">{brl(b.deposit_amount_cents + fee)}</strong>
+                        </p>
+                      </div>
+                      <span
+                        className={`text-xs font-semibold rounded-full px-2 py-0.5 shrink-0 ${
+                          refunded
+                            ? 'bg-red-100 text-red-700'
+                            : passed
+                              ? 'bg-green-100 text-green-800'
+                              : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {refunded ? 'Estornado' : passed ? 'Repassado' : 'A repassar'}
+                      </span>
+                    </div>
+                    {!refunded && (
+                      <div className="flex items-center gap-3 mt-2.5">
+                        {passed ? (
+                          <>
+                            <span className="text-xs text-stone-500">
+                              Repassado em{' '}
+                              {b.payout_date
+                                ? new Date(b.payout_date).toLocaleDateString('pt-BR')
+                                : '—'}
+                            </span>
+                            <button
+                              onClick={() => handleMarkPayout(b.booking_id, false)}
+                              disabled={payoutSaving === b.booking_id}
+                              className="text-xs font-semibold text-brand-700 disabled:opacity-60"
+                            >
+                              Desfazer
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            onClick={() => handleMarkPayout(b.booking_id, true)}
+                            disabled={payoutSaving === b.booking_id}
+                            className="bg-brand-700 text-cream text-xs font-semibold rounded-full px-4 py-2 disabled:opacity-60"
+                          >
+                            {payoutSaving === b.booking_id ? 'Salvando...' : 'Marcar como repassado'}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {refunded && (
+                      <p className="text-xs text-stone-500 mt-2">
+                        Sinal devolvido ao cliente — fora do total a repassar. O estorno não é
+                        automático: registre a devolução aqui no painel.
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+              {approvedPayments.length === 0 && (
+                <p className="text-sm text-stone-500">Nenhum pagamento aprovado neste período.</p>
+              )}
+            </div>
+
+            <h3 className="font-semibold text-stone-900 mt-6 mb-2">Todos os agendamentos do período</h3>
+            <div className="space-y-2 mt-2">
+              {rangeBookings.map((b) => {
+                const st = STATUS_LABEL[b.status] ?? STATUS_LABEL.pending;
+                return (
+                  <div key={b.booking_id} className="bg-white rounded-xl border border-stone-200 px-4 py-3 flex items-center justify-between gap-3 text-sm">
+                    <span>
+                      {`${b.booking_date.split('-').reverse().join('/')} • ${b.start_time} • ${b.customer_name} • ${b.service_name}${b.professional_name ? ` com ${b.professional_name}` : ''}`}
+                      {(b.fee_amount_cents ?? 0) > 0 && (
+                        <span className="block text-xs text-stone-500">
+                          Taxa de serviço: {brl(b.fee_amount_cents ?? 0)}
+                        </span>
+                      )}
+                    </span>
+                    <span className={`text-xs font-semibold rounded-full px-2 py-0.5 shrink-0 ${st.cls}`}>
+                      {b.deposit_status === 'paid' ? brl(b.deposit_amount_cents) : st.label}
+                    </span>
+                  </div>
+                );
+              })}
+              {rangeBookings.length === 0 && (
+                <p className="text-sm text-stone-500">Nenhum agendamento neste período.</p>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* AUTOMAÇÃO DE WHATSAPP — EM BREVE */}
+        {tab === 'automation' && (
+          <section className="mt-5">
+            <h2 className="font-semibold text-stone-900">Automação de WhatsApp</h2>
+            <div className="bg-white rounded-2xl border border-stone-200 p-5 mt-3">
+              <p className="font-display text-lg font-semibold text-brand-700">Em breve — envio automático</p>
+              <p className="text-sm text-stone-600 mt-2">
+                Os lembretes vão passar a ser enviados sozinhos pelo WhatsApp da profissional.
+                Por enquanto, os lembretes continuam manuais na aba Agenda — um toque abre
+                o WhatsApp com a mensagem pronta.
+              </p>
+            </div>
+
+            <h3 className="font-semibold text-stone-900 mt-6 mb-2">O que será automatizado</h3>
+            <div className="space-y-3 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
+              {PLANNED_AUTOMATIONS.map((a) => (
+                <div key={a.id} className="bg-white rounded-2xl border border-stone-200 p-4">
+                  <p className="font-semibold text-stone-900">
+                    {a.label}{' '}
+                    <span className={`text-xs rounded-full px-2 py-0.5 ${a.status === 'manual' ? 'bg-green-100 text-green-800' : 'bg-stone-200 text-stone-600'}`}>
+                      {a.status === 'manual' ? 'já existe manual' : 'planejado'}
+                    </span>
+                  </p>
+                  <p className="text-sm text-stone-500">{a.trigger}</p>
+                  <p className="text-sm text-stone-600 bg-cream rounded-xl p-3 mt-2">
+                    {fillReminderTemplate(a.template, {
+                      nome: 'Maria', servico: 'Volume Brasileiro', data: '09/12/2026', hora: '14:00',
+                    })}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <h3 className="font-semibold text-stone-900 mt-6 mb-2">O que falta para ligar</h3>
+            <div className="space-y-2">
+              {AUTOMATION_PREREQUISITES.map((p) => (
+                <div key={p.label} className="bg-white rounded-xl border border-stone-200 px-4 py-2.5 text-sm flex items-start gap-2">
+                  <span className={`mt-0.5 inline-block w-5 h-5 rounded-full text-center text-xs leading-5 font-bold shrink-0 ${p.done ? 'bg-green-600 text-white' : 'bg-stone-200 text-stone-600'}`}>
+                    {p.done ? '✓' : '•'}
+                  </span>
+                  <span>
+                    <span className="font-semibold text-stone-900">{p.label}</span>
+                    <span className="block text-stone-500">{p.detail}</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+            <p className="text-xs text-stone-400 mt-3">
+              Os textos acima são os mesmos dos lembretes manuais (src/config/reminders.ts).
+              Quando a automação for ligada, eles serão enviados como modelos aprovados pela Meta.
+            </p>
+          </section>
+        )}
+
+        {tab === 'payments' && (
+          <section className="mt-5">
+            <h2 className="font-semibold text-stone-900">Pagamentos — conta Mercado Pago de cada profissional</h2>
+            <p className="text-sm text-stone-500 mt-1">
+              Com a conta conectada, o sinal dos agendamentos daquela profissional cai
+              direto na conta Mercado Pago dela e a taxa de serviço (quando houver) volta
+              para a conta do administrador. Enquanto ela não conectar, os pagamentos
+              dela continuam no fluxo antigo (conta do administrador) e o repasse é
+              feito à mão na aba Financeiro.
+            </p>
+
+            {mpStatus?.tableMissing && (
+              <div className="bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded-xl px-4 py-3 mt-4">
+                A tabela de conexão ainda não foi criada no banco. Aplique o SQL de
+                db/migrations/2026-12-07-mp-seller.sql antes de conectar.
+              </div>
+            )}
+
+            <div className="space-y-3 mt-4">
+              {(mpStatus?.connections ?? []).map((c) => (
+                <div
+                  key={c.professional_id}
+                  className={`bg-white rounded-2xl border p-5 ${c.connected ? 'border-green-200' : 'border-amber-200'}`}
+                >
+                  <p className="font-semibold text-stone-900">
+                    {c.professional_name}
+                    {c.professional_title && (
+                      <span className="font-normal text-sm text-stone-500"> — {c.professional_title}</span>
+                    )}
+                  </p>
+                  {c.connected ? (
+                    <>
+                      <p className="flex items-center gap-2 font-semibold text-green-800 mt-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-green-500 inline-block" />
+                        Conectado
+                      </p>
+                      <p className="text-sm text-stone-600 mt-2">
+                        Conta: <strong className="text-ink">{c.sellerNickname || c.sellerId || '—'}</strong>
+                        {c.expiresAt && (
+                          <>
+                            <br />
+                            Token válido até{' '}
+                            {new Date(c.expiresAt).toLocaleString('pt-BR')}
+                          </>
+                        )}
+                      </p>
+                      {c.expiringSoon && (
+                        <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-3">
+                          O token expira em menos de 24 horas. A renovação é automática, mas se
+                          falhar, reconecte abaixo.
+                        </p>
+                      )}
+                      <a
+                        href={`/api/mp/oauth-start?professional_id=${c.professional_id}`}
+                        className="inline-block mt-4 bg-brand-700 text-cream font-semibold rounded-full px-5 py-2.5 text-sm"
+                      >
+                        Reconectar Mercado Pago
+                      </a>
+                    </>
+                  ) : (
+                    <>
+                      <p className="flex items-center gap-2 font-semibold text-amber-800 mt-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block" />
+                        Não conectado
+                      </p>
+                      <p className="text-sm text-stone-600 mt-2">
+                        Os pagamentos dela estão caindo na conta do administrador (fluxo antigo).
+                        Conecte a conta Mercado Pago dela para o sinal cair direto nela.
+                      </p>
+                      {!mpStatus?.hasAdminToken && (
+                        <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 mt-3">
+                          Atenção: nem o fluxo antigo está configurado (falta
+                          RAFINHA_MERCADOPAGO_ACCESS_TOKEN). Sem ele e sem a conexão, os
+                          pagamentos não funcionam.
+                        </p>
+                      )}
+                      <a
+                        href={`/api/mp/oauth-start?professional_id=${c.professional_id}`}
+                        className="inline-block mt-4 bg-brand-700 text-cream font-semibold rounded-full px-5 py-2.5 text-sm"
+                      >
+                        Conectar Mercado Pago
+                      </a>
+                    </>
+                  )}
+                </div>
+              ))}
+              {(mpStatus?.connections ?? []).length === 0 && !mpStatus?.tableMissing && (
+                <p className="text-sm text-stone-500">Nenhuma profissional cadastrada.</p>
+              )}
+            </div>
+            <p className="text-xs text-stone-400 mt-4">
+              A conexão usa o login do Mercado Pago da própria profissional (OAuth) — ela
+              autoriza com a conta dela. Nenhum token fica no navegador: eles são guardados
+              só no servidor. Cada profissional precisa configurar o parcelamento na conta
+              dela ("Parcelado comprador") antes de receber no cartão. Reembolso e
+              cancelamento não são automáticos — o estado é registrado aqui no painel.
+            </p>
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}
