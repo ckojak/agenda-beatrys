@@ -98,3 +98,10 @@ Legenda: ✅ sincronizado · ⏳ pendente de port · 🔀 divergente por desenho
   virou laranja #E8892B — e a barra do gráfico do Financeiro em
   `src/pages/AdminPage.tsx`). Espresso/creme/texto escuro mantidos. A
   Rafinha continua dourada.
+- 08/12/2026 — `04344c1` ↔ `5c34c16`: entrada igual à Agenda Ágil (mesma
+  mudança aplicada nos dois repos, arquivos idênticos salvo a paleta:
+  faixa curva `hero-band` atrás da foto circular — pêssego `gold-200`
+  #fbddb0 na Beatys, dourado claro `gold-200` #eee0ae na Rafinha —, título
+  grande removido da entrada, foto maior, slogan em cinza pequeno, botões
+  WhatsApp/Instagram empilhados de largura cheia; Localização só se houver
+  Maps URL. `heroTitle` removido de `src/config/brand.ts` nos dois.
