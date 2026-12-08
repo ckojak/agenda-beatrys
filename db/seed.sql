@@ -1,16 +1,16 @@
 -- ============================================================================
--- Beatriz Macedo — dados iniciais (SEED)
+-- Beatrys Macedo — dados iniciais (SEED)
 -- Rode depois do schema e das migrations: psql "$DATABASE_URL" -f db/seed.sql
 -- PREÇOS da tabela dela (prints da Agenda Ágil enviados pelo Carlos em 08/12/2026).
 -- Durações são as dos prints — confirmar dias/horários reais com ela depois.
 -- ============================================================================
 
--- Profissional inicial: a Beatriz. O id é fixo e é o mesmo usado na
+-- Profissional inicial: a Beatrys. O id é fixo e é o mesmo usado na
 -- migração db/migrations/2026-12-07-professionals.sql — os serviços abaixo
 -- pertencem a ela. Novas profissionais são cadastradas no painel admin.
 -- WhatsApp dela: +55 21 96666-2887 (informado pelo Carlos em 08/12/2026).
 insert into public.professionals (id, name, title, active, sort_order, whatsapp)
-values ('22222222-2222-2222-2222-222222222222', 'Beatriz Macedo', 'Lash designer', true, 1, '21966662887')
+values ('22222222-2222-2222-2222-222222222222', 'Beatrys Macedo', 'Lash designer', true, 1, '21966662887')
 on conflict (id) do update set whatsapp = excluded.whatsapp;
 
 -- Serviços (preços reais da tabela dela)

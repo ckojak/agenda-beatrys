@@ -1348,7 +1348,7 @@ export default function AdminPage() {
   })();
 
   // Repasse (Parte 6): o sinal entra na conta do administrador e precisa ser
-  // repassado à Beatriz. "Estornado" é derivado de deposit_status='refunded'
+  // repassado à Beatrys. "Estornado" é derivado de deposit_status='refunded'
   // (sinal devolvido ao cliente) e sai do total a repassar.
   // (isPaid/isRefunded/feeOf estão declarados antes do bloco financeiro.)
   const approvedPayments = rangeBookings.filter((b) => isPaid(b) || isRefunded(b));
@@ -3452,7 +3452,7 @@ export default function AdminPage() {
               <div className="flex gap-2 mt-3">
                 <a
                   href={qrDataUrl || undefined}
-                  download="qr-agendamento-beatriz.png"
+                  download="qr-agendamento-beatrys.png"
                   className={`flex-1 text-center text-sm font-semibold rounded-full py-2.5 ${qrDataUrl ? 'bg-brand-600 text-white' : 'bg-stone-200 text-stone-400'}`}
                 >
                   Baixar QR (PNG)
@@ -3950,7 +3950,7 @@ export default function AdminPage() {
               </div>
             </div>
             <p className="text-xs text-stone-400 mt-3">
-              Os sinais entram na conta do administrador e precisam ser repassados à Beatriz.
+              Os sinais entram na conta do administrador e precisam ser repassados à Beatrys.
             </p>
 
             <h3 className="font-semibold text-stone-900 mt-6 mb-2">Pagamentos aprovados — repasse</h3>

@@ -8,7 +8,7 @@ import type { ClientCsvRow } from './csv';
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined || '').replace(/\/$/, '');
 
-// WhatsApp público do estúdio (número da Beatriz).
+// WhatsApp público do estúdio (número da Beatrys).
 export const STUDIO_WHATSAPP = '5521966662887';
 export const STUDIO_WHATSAPP_URL = `https://wa.me/${STUDIO_WHATSAPP}`;
 
@@ -72,7 +72,7 @@ export function whatsappConfirmUrl(opts: {
   const paid = opts.fullPayment
     ? `Pagamento integral de ${opts.depositBrl} via ${opts.methodLabel}.`
     : `Sinal de ${opts.depositBrl} pago via ${opts.methodLabel}.`;
-  const firstName = opts.professionalName?.trim().split(' ')[0] || 'Beatriz';
+  const firstName = opts.professionalName?.trim().split(' ')[0] || 'Beatrys';
   const text =
     `Olá, ${firstName}! ${who}` +
     `Acabei de agendar ${opts.serviceName}${withPro} para ${opts.dateLong} às ${opts.time}. ` +

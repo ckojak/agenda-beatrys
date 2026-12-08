@@ -11,16 +11,16 @@ import { BRAND } from './brand';
 
 export const REMINDER_TEMPLATES = {
   confirmacao:
-    'Olá, {nome}! Seu agendamento está confirmado: {servico}, {data} às {hora}. Endereço: {endereco}. Qualquer dúvida é só responder aqui. Beatriz Macedo',
+    'Olá, {nome}! Seu agendamento está confirmado: {servico}, {data} às {hora}. Endereço: {endereco}. Qualquer dúvida é só responder aqui. Beatrys Macedo',
   amanha:
     'Olá, {nome}! Lembrando do seu horário amanhã, {data} às {hora} ({servico}). Responda SIM para confirmar. Lembre que remarcação com menos de 24 horas perde o sinal.',
   hoje: 'Oi, {nome}! Seu horário é hoje às {hora}. Está tudo certo para você vir? Te esperamos!',
   aniversario:
-    'Parabéns, {nome}! 🎉 A Beatriz Macedo te deseja um feliz aniversário! Que tal comemorar com um olhar renovado? Responda aqui e agende seu horário. 💛',
+    'Parabéns, {nome}! 🎉 A Beatrys Macedo te deseja um feliz aniversário! Que tal comemorar com um olhar renovado? Responda aqui e agende seu horário. 💛',
   cancelamento:
-    'Olá, {nome}! Seu agendamento de {servico} no dia {data} às {hora} foi cancelado. Para remarcar, responda aqui. Beatriz Macedo',
+    'Olá, {nome}! Seu agendamento de {servico} no dia {data} às {hora} foi cancelado. Para remarcar, responda aqui. Beatrys Macedo',
   recuperacao:
-    'Olá, {nome}! Sentimos sua falta no estúdio — faz um tempo que você não vem fazer {servico}. Que tal agendar um horário? Responda aqui. Beatriz Macedo',
+    'Olá, {nome}! Sentimos sua falta no estúdio — faz um tempo que você não vem fazer {servico}. Que tal agendar um horário? Responda aqui. Beatrys Macedo',
 } as const;
 
 export type ReminderKind = 'confirmacao' | 'amanha' | 'hoje' | 'aniversario' | 'cancelamento' | 'recuperacao';

@@ -1,5 +1,5 @@
 -- ============================================================================
--- Beatriz Macedo — Agenda Online
+-- Beatrys Macedo — Agenda Online
 -- Schema do banco (Neon Postgres, plano gratuito)
 -- Rode com: psql "$DATABASE_URL" -f db/schema.sql
 --           (ou cole no SQL Editor do painel do Neon)

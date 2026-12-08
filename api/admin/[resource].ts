@@ -72,7 +72,7 @@ async function handleSession(req: VercelRequest, res: VercelResponse) {
 //   botão "Concluído" do admin caía em "Status inválido para alteração manual")
 //   (o status 'pending' só muda via pagamento/webhook ou expiração)
 //   payout_status: 'a_repassar' | 'repassado' — controle de repasse do sinal
-//   para a Beatriz (Parte 6). payout_date é preenchida com now() quando o
+//   para a Beatrys (Parte 6). payout_date é preenchida com now() quando o
 //   repasse é marcado e limpa quando volta para 'a_repassar'.
 //   Exige as colunas de db/migrations/2026-12-07-payout.sql.
 // ---------------------------------------------------------------------------
@@ -256,7 +256,7 @@ function hasDepositFields(body: any): boolean {
 // PUT  { id, name?, description?, price_cents?, duration_minutes?, is_active?, sort_order?, professional_id? }
 // price_cents: preço cheio em centavos (ex.: R$ 100,00 = 10000).
 // professional_id: a profissional que atende o serviço. Sem ele, o serviço
-// fica com a primeira profissional ativa (hoje, a Beatriz).
+// fica com a primeira profissional ativa (hoje, a Beatrys).
 // Depósito (só quando o SQL de db/migrations/2026-12-07-deposit-config.sql
 // foi aplicado): deposit_type ('percent' | 'fixed'), deposit_percent (1-100),
 // deposit_fixed_cents (valor fixo em centavos, ou null) e allow_full_payment

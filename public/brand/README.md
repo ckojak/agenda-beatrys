@@ -1,10 +1,10 @@
 # Imagens da marca
 
-Coloque aqui os arquivos do estúdio (a Beatriz manda pelo WhatsApp):
+Coloque aqui os arquivos do estúdio (a Beatrys manda pelo WhatsApp):
 
 - `logo.png` — logo dourada (ou a foto de perfil do estúdio). Aparece
   redonda no topo do site, com borda dourada fina.
-- `perfil.jpg` — foto da Beatriz (usada se não houver `logo.png`).
+- `perfil.jpg` — foto da Beatrys (usada se não houver `logo.png`).
 - `estudio.jpg` — foto do estúdio. Vira o fundo escuro do topo, com
   overlay escuro por cima.
 

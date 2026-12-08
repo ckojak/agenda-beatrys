@@ -1,4 +1,4 @@
-// Política da empresa — texto PROVISÓRIO, a Beatriz edita aqui.
+// Política da empresa — texto PROVISÓRIO, a Beatrys edita aqui.
 // Aumente POLICY_VERSION sempre que o texto mudar, para saber com qual
 // versão cada agendamento foi aceito.
 export const POLICY_VERSION = '2026-12-07-v3';

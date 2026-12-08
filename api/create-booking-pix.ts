@@ -169,7 +169,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // usamos um endereço derivado da reserva (só para identificar o pagador
     // no painel do MP — nenhum e-mail é enviado para ele).
     const payerEmail =
-      customer_email || `agendamento+${String(bookingId).slice(0, 8)}@beatrizmacedo.com.br`;
+      customer_email || `agendamento+${String(bookingId).slice(0, 8)}@beatysmacedo.com.br`;
 
     // --- 2. Pix no Mercado Pago ----------------------------------------------
     // Split POR PROFISSIONAL — se a profissional do agendamento conectou a
@@ -209,10 +209,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         first_name: firstName,
         last_name: rest.join(' ') || 'Cliente',
       },
-      description: `${kindLabel} — ${booking.service_name} — ${booking.booking_date} ${booking.start_time} — Beatriz Macedo`,
+      description: `${kindLabel} — ${booking.service_name} — ${booking.booking_date} ${booking.start_time} — Beatrys Macedo`,
       external_reference: bookingId,
       notification_url: notificationUrl,
-      statement_descriptor: 'LASH BEATRIZ',
+      statement_descriptor: 'LASH BEATRYS',
       // date_of_expiration REMOVIDO DE PROPÓSITO: no Premier Pass descobrimos
       // que com esse campo setado (em qualquer formato testado), o PIX
       // expirava em ~60s em produção. Sem o campo, o Mercado Pago aplica o
