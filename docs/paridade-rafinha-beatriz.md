@@ -59,6 +59,7 @@ Legenda: ✅ sincronizado · ⏳ pendente de port · 🔀 divergente por desenho
 | Item | Rafinha | Beatrys |
 |---|---|---|
 | Marca / nome exibido | Rafinha Moraes — Lash Rafinha Moraes | Beatrys Macedo — @beatrys_lashdesigner |
+| Cor de destaque | Dourado (#B8923A) | Laranja da marca dela (#E8892B) — fundo creme e texto escuro mantidos |
 | Descriptor Mercado Pago | `LASH RAFINHA` | `LASH BEATRYS` |
 | Catálogo | Serviços da Rafinha (ex.: Henna R$ 40, 30% sinal) | 10 serviços próprios da Beatrys |
 | WhatsApp do estúdio / profissional | (21) 99218-5302 | (21) 96666-2887 |
@@ -92,3 +93,8 @@ Legenda: ✅ sincronizado · ⏳ pendente de port · 🔀 divergente por desenho
   "Beatrys"/"Rafinha"; commit da Beatrys inclui ainda a análise passo a
   passo `docs/analise-agenda-agil-beatrys-2026-12-08.md` e a correção do
   prefixo do lock no SQL do CPF para "agenda-beatriz-").
+- 08/12/2026 — Beatys, sem port (divergência por desenho): paleta dourada
+  → laranja da marca dela (`2b10853`, só `src/index.css` — escala `gold-*`
+  virou laranja #E8892B — e a barra do gráfico do Financeiro em
+  `src/pages/AdminPage.tsx`). Espresso/creme/texto escuro mantidos. A
+  Rafinha continua dourada.
