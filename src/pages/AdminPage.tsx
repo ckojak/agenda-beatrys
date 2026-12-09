@@ -4052,7 +4052,8 @@ export default function AdminPage() {
                 >
                   <defs>
                     <linearGradient id="bordoBar" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#a4133c" />
+                      <stop offset="0%" stopColor="#c9184a" />
+                      <stop offset="55%" stopColor="#800020" />
                       <stop offset="100%" stopColor="#560015" />
                     </linearGradient>
                   </defs>
