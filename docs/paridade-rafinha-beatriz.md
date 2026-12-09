@@ -61,7 +61,7 @@ Legenda: ✅ sincronizado · ⏳ pendente de port · 🔀 divergente por desenho
 | Item | Rafinha | Beatrys |
 |---|---|---|
 | Marca / nome exibido | Rafinha Moraes — Lash Rafinha Moraes | Beatrys Macedo — @beatrys_lashdesigner |
-| Cor de destaque | Dourado (#B8923A) | Bordô em degradê/metálico (#560015 → #800020 → #a4133c, com brilho acetinado; faixa curva em rosa-vinho claro #f3c9d2) — fundo creme e texto escuro mantidos |
+| Cor de destaque | Dourado (#B8923A) | Bordô em degradê/metálico forte (#560015 → #800020 → #c9184a, brilho metálico diagonal bem visível; faixa curva em rosa-vinho claro #f3c9d2) — fundo creme e texto escuro mantidos |
 | Descriptor Mercado Pago | `LASH RAFINHA` | `LASH BEATRYS` |
 | Catálogo | Serviços da Rafinha (ex.: Henna R$ 40, 30% sinal) | 10 serviços próprios da Beatrys |
 | WhatsApp do estúdio / profissional | (21) 99218-5302 | (21) 96666-2887 |
@@ -105,6 +105,9 @@ Legenda: ✅ sincronizado · ⏳ pendente de port · 🔀 divergente por desenho
   em degradê/metálico (`fcb614f`: regra `.bg-gold-500` em `src/index.css`
   com degradê #560015 → #800020 → #a4133c + brilho acetinado; barra do
   gráfico com `url(#bordoBar)`). Sem #E8892B e sem #fbddb0 no bundle.
+  Degradê fortalecido em `6f28d94` (08/12, Carlos achou o anterior tímido
+  demais no celular): ponta viva #c9184a, gloss mais forte e faixa de brilho
+  metálico diagonal bem perceptível; barra do gráfico com topo #c9184a.
   Anéis/bordas seguem bordô sólido (linhas finas de 1px).
 - 08/12/2026 — `1169681` ↔ `6fa68b5`: localização exata no admin + neve
   desligada (mesma mudança nos dois repos: SQL
