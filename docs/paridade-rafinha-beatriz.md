@@ -32,7 +32,7 @@ Legenda: ✅ sincronizado · ⏳ pendente de port · 🔀 divergente por desenho
 | **Pix 4/4:** `whatsappConfirmUrl()` com opção `pending` + mesmo botão no retorno do cartão em análise | `9a3160b` | `65645c4` | 08/12/2026 | ✅ |
 | Taxa exibida conforme o modo real (split = metade; fallback = cheia): `mp_connected` em `/api/services` e `/api/professionals` + `calcDisplayFeeCents()` na tela de pagamento (antes a tela sempre mostrava split e o Pix cobrava a cheia na Beatys: R$ 53,77 vs R$ 55,04) | `cc44691` | `a3976f8` | 08/12/2026 | ✅ |
 | UX como a Agenda Ágil: hero minimalista (foto em destaque, frase curta, botão grande, pílulas WhatsApp/Instagram, sem faixa escura), título próprio "Agende em menos de 1 minuto", resumo fixo com valores em todas as etapas (sidebar desktop + barra inferior celular), calendário com underline verde no dia com vaga / vermelho sem vaga / selecionado dourado (sem "N livres"), cartão da profissional no fluxo, frase de orientação por etapa, CPF no formulário (máscara + validação; SQL em `db/migrations/2026-12-08-cpf-cliente.sql`, APLICADO 08/12 ~20:05 nos dois bancos e verificado — coluna `customer_cpf` em `bookings` e `clients`, CPF gravado nas novas reservas) | `d7c3a09` | `49ee084` | 08/12/2026 | ✅ |
-| Localização exata do estúdio no admin (aba Profissionais: endereço, link do Google Maps e botão "Usar minha localização atual" com geolocalização + Nominatim; o endereço salvo vale no site e nos lembretes; sem o SQL, o admin avisa e o site segue no endereço fixo de `brand.ts`) — SQL em `db/migrations/2026-12-08-localizacao-profissional.sql`, **NÃO APLICADO** nos dois bancos, aguardando aprovação do Carlos | `1169681` | `6fa68b5` | 08/12/2026 | ✅ código / ⏳ SQL |
+| Localização exata do estúdio no admin (aba Profissionais: endereço, link do Google Maps e botão "Usar minha localização atual" com geolocalização + Nominatim; o endereço salvo vale no site e nos lembretes; sem o SQL, o admin avisa e o site segue no endereço fixo de `brand.ts`) — SQL em `db/migrations/2026-12-08-localizacao-profissional.sql`, APLICADO nos dois bancos em 08/12 ~21:2x (colunas address, maps_url, latitude, longitude confirmadas) | `1169681` | `6fa68b5` | 08/12/2026 | ✅ |
 | Neve de Natal desligada (`SNOW_ENABLED = false` em `src/config/brand.ts` nos dois) | `1169681` | `6fa68b5` | 08/12/2026 | ✅ |
 | Entrada standalone (como a Agenda Ágil): primeira tela mostra SÓ o hero (foto, frase, botão grande "Agendar horário", "Ver meus agendamentos", pílulas WhatsApp/Instagram) — sem lista de serviços, preços ou durações; o fluxo (a partir da escolha do serviço) só aparece ao tocar em "Agendar horário"; "Ver meus agendamentos" abre a consulta; reserva restaurada (?reserva= / Pix pendente) vai direto ao fluxo; "Fazer outro agendamento" e cancelar o Pix voltam à entrada limpa | `ba17ba1` | `66087dc` | 08/12/2026 | ✅ |
 | Multi-profissional (passo Profissional no fluxo, aba Profissionais, slots por profissional) | `c6c1c7c` + `959113f` | `1c32cca` (base) | 07/12/2026 | ✅ |
@@ -111,8 +111,8 @@ Legenda: ✅ sincronizado · ⏳ pendente de port · 🔀 divergente por desenho
   Anéis/bordas seguem bordô sólido (linhas finas de 1px).
 - 08/12/2026 — `1169681` ↔ `6fa68b5`: localização exata no admin + neve
   desligada (mesma mudança nos dois repos: SQL
-  `db/migrations/2026-12-08-localizacao-profissional.sql` — NÃO APLICADO
-  nos dois bancos —, API + admin + site público com fallback para
+  `db/migrations/2026-12-08-localizacao-profissional.sql` — APLICADO
+  nos dois bancos em 08/12 ~21:2x —, API + admin + site público com fallback para
   `brand.ts`, `SNOW_ENABLED = false` nos dois; só a paleta não foi
   portada: Beatys bordô, Rafinha dourada).
 - 08/12/2026 — `04344c1` ↔ `5c34c16`: entrada igual à Agenda Ágil (mesma
