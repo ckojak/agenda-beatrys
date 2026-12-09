@@ -51,6 +51,20 @@ body {
   @apply bg-cream text-ink font-sans antialiased;
 }
 
+/* Degradê bordô (a pedido dela, 08/12/2026): a cor da marca NÃO é chapada.
+   Toda superfície bg-gold-500 — botão "Agendar horário", selo "MAIS PEDIDO",
+   dia e horário selecionados, círculos de confirmação, abas e filtros do
+   admin — usa este degradê, do vinho mais escuro ao bordô/vermelho-vinho
+   mais vivo e brilhante, com um brilho acetinado suave no canto superior
+   esquerdo. Bordas e anéis (border/ring-gold-500) seguem bordô sólido: são
+   linhas finas de 1px, não superfícies. A faixa curva da entrada
+   (bg-gold-200) segue em tom claro suave da mesma família. */
+.bg-gold-500 {
+  background-image:
+    linear-gradient(115deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.05) 32%, rgba(0, 0, 0, 0.1) 100%),
+    linear-gradient(135deg, #560015 0%, #800020 48%, #a4133c 100%);
+}
+
 /* Faixa curva decorativa da entrada — arco suave atrás da foto circular */
 .hero-band {
   border-bottom-left-radius: 50% 70px;

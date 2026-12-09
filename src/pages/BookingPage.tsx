@@ -1259,7 +1259,7 @@ export default function BookingPage() {
                         slot.status !== 'free'
                           ? 'bg-stone-100 border-stone-200 text-stone-300 cursor-not-allowed line-through'
                           : time === slot.start_time
-                            ? 'bg-gold-500 border-gold-500 text-ink'
+                            ? 'bg-gold-500 border-gold-500 text-white'
                             : 'bg-white border-stone-200 text-stone-800 hover:border-gold-500 hover:text-brand-700'
                       }`}
                     >

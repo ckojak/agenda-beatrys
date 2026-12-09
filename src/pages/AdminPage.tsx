@@ -4050,13 +4050,19 @@ export default function AdminPage() {
                   role="img"
                   aria-label="Gráfico de faturamento por dia"
                 >
+                  <defs>
+                    <linearGradient id="bordoBar" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#a4133c" />
+                      <stop offset="100%" stopColor="#560015" />
+                    </linearGradient>
+                  </defs>
                   {chartData.map((d, i) => {
                     const barW = Math.max(14, Math.min(48, 560 / chartData.length - 6));
                     const x = 20 + i * (560 / chartData.length) + (560 / chartData.length - barW) / 2;
                     const h = chartMax > 0 ? Math.max(4, (d.value / chartMax) * 130) : 0;
                     return (
                       <g key={d.key}>
-                        <rect x={x} y={150 - h} width={barW} height={h} rx={3} fill="#800020" />
+                        <rect x={x} y={150 - h} width={barW} height={h} rx={3} fill="url(#bordoBar)" />
                         <text x={x + barW / 2} y={145 - h} textAnchor="middle" fontSize="10" fill="#2A1D14">
                           {d.value >= 1000 ? `R$ ${(d.value / 100).toFixed(0)}` : ''}
                         </text>
