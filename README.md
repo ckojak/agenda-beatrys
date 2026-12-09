@@ -148,7 +148,7 @@ na tela do Mercado Pago — não passam por este servidor.
 ## Estrutura do repositório
 
 ```
-agenda-beatriz/
+agenda-beatrys/
 ├── src/                    # Frontend React + Vite + Tailwind (mobile-first)
 │   ├── lib/api.ts          # Cliente HTTP da API (/api/*)
 │   ├── lib/format.ts       # Formatação pt-BR
@@ -270,12 +270,12 @@ conta dele via `application_fee`/`marketplace_fee`.
 
 ### 3. Criar o repositório no GitHub
 ```bash
-cd agenda-beatriz
+cd agenda-beatrys
 git init
 git add .
 git commit -m "Site de agendamento Beatrys Macedo"
 # crie o repositório vazio no GitHub e:
-git remote add origin https://github.com/ckojak/agenda-beatriz.git
+git remote add origin https://github.com/ckojak/agenda-beatrys.git
 git push -u origin main
 ```
 > **Nunca** suba o `.env` com valores reais. O `.gitignore` já o exclui.

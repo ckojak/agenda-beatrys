@@ -1523,7 +1523,7 @@ async function handleAnamnese(req: VercelRequest, res: VercelResponse) {
         'SELECT token FROM public.anamnese_responses WHERE booking_id = $1::uuid',
         [booking_id],
       );
-      const host = String(req.headers.host || 'agenda-beatriz.vercel.app');
+      const host = String(req.headers.host || 'agenda-beatrys.vercel.app');
       const token = existing[0]?.token
         ? existing[0].token
         : (await sql(

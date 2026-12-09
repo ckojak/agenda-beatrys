@@ -12,7 +12,7 @@
 > erros, push na main (deploy automático) e verificação ao vivo.
 
 - **Rafinha:** https://agenda-rafinha.vercel.app/ — repo `ckojak/agenda-rafinha`
-- **Beatrys:** https://agenda-beatriz.vercel.app/ — repo `ckojak/agenda-beatriz`
+- **Beatrys:** https://agenda-beatrys.vercel.app/ — repo `ckojak/agenda-beatrys`
 - **Base da cópia:** Beatrys copiada da Rafinha em 08/12/2026 (`1c32cca`), com a
   main da Rafinha em `34ab3a1` + `042217c`. Tudo que já estava na main da
   Rafinha nessa data veio junto na base.

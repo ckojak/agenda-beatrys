@@ -1,6 +1,6 @@
 # Prompt Lovable — Site de agendamento da Beatys Macedo
 
-> Prompt pronto para colar na Lovable (criar projeto novo). O site é uma RECRIAÇÃO para avaliação do site que já existe em produção (https://agenda-beatriz.vercel.app/). NÃO incluir nenhuma chave, token ou senha real neste prompt — só os NOMES das variáveis e os lugares para preencher depois.
+> Prompt pronto para colar na Lovable (criar projeto novo). O site é uma RECRIAÇÃO para avaliação do site que já existe em produção (https://agenda-beatrys.vercel.app/). NÃO incluir nenhuma chave, token ou senha real neste prompt — só os NOMES das variáveis e os lugares para preencher depois.
 
 ---
 
@@ -77,7 +77,7 @@ Painel completo em português com as abas: **Agenda** (com resumo do dia: atendi
 
 ## 8. Tecnologia e entrega
 
-- **Stack:** React + Vite + Tailwind, deploy na Vercel, banco Postgres (Neon). Site em produção em https://agenda-beatriz.vercel.app/ — esta recriação na Lovable é para avaliação e comparação de design.
+- **Stack:** React + Vite + Tailwind, deploy na Vercel, banco Postgres (Neon). Site em produção em https://agenda-beatrys.vercel.app/ — esta recriação na Lovable é para avaliação e comparação de design.
 - **Responsivo:** perfeito no celular (360px) e no desktop, sem surpresa de layout.
 - **Privacidade:** página /privacidade explicando os dados coletados (nome, sobrenome, CPF, telefone, e-mail), finalidade, pagamento via Mercado Pago (o site não armazena dados de cartão) e direitos da titular.
 - **Deixar tudo pronto para plugar as chaves:** variáveis de ambiente com os nomes exatos da seção 5, webhook configurado, e um passo a passo curto no final explicando onde colar cada chave quando ela conectar a conta dela.

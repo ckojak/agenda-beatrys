@@ -19,7 +19,7 @@ serviço (se maior que zero) volta para a conta do administrador via
      `BEATRIZ_MERCADOPAGO_WEBHOOK_SECRET`, `FRONTEND_URL`, `DATABASE_URL`
 3. **Redirect URI registrado na aplicação do Mercado Pago:**
    depois do primeiro deploy do preview, copie a URL do preview
-   (ex.: `https://agenda-beatriz-git-split-mp-XXXX-ckojak.vercel.app`) e cadastre
+   (ex.: `https://agenda-beatrys-git-split-mp-XXXX-ckojak.vercel.app`) e cadastre
    `https://<preview>/api/mp/oauth-callback` em Developers → Suas aplicações →
    a aplicação → Redirect URIs. Sem isso o OAuth recusa o callback.
 4. **Usuários de teste (sandbox)** — Mercado Pago Developers → Usuários de teste:
@@ -121,7 +121,7 @@ serviço (se maior que zero) volta para a conta do administrador via
 - [ ] O parcelamento foi testado em 12x com juros para o comprador?
 - [ ] O repasse automático foi conferido (pagamento split aparece como
       Repassado no Financeiro sem clique)?
-- [ ] A redirect URI de **produção** (`https://agenda-beatriz.vercel.app/api/mp/oauth-callback`)
+- [ ] A redirect URI de **produção** (`https://agenda-beatrys.vercel.app/api/mp/oauth-callback`)
       foi cadastrada na aplicação do Mercado Pago?
 - [ ] A Beatrys conectou a conta **real** dela (não a de teste) em produção?
 - [ ] O SQL foi aplicado no banco de produção (é o mesmo Neon do preview)?
