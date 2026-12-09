@@ -23,5 +23,5 @@ export const BRAND = {
   heroPhrase: 'A vida é curta. Os cílios não precisam ser.',
 } as const;
 
-// Neve de Natal — desligar depois das festas (janeiro) mudando para false.
-export const SNOW_ENABLED = true;
+// Neve de Natal — desligada a pedido do Carlos (08/12/2026).
+export const SNOW_ENABLED = false;

@@ -6,7 +6,7 @@
   IDENTIDADE VISUAL — fonte única das cores.
   tailwind.config.js lê estas variáveis; para trocar a paleta inteira,
   edite SÓ os valores abaixo (e nada nos componentes).
-  Paleta: laranja da marca (🧡 da bio) + espresso + marfim + areia.
+  Paleta: bordô da marca (vinho, a pedido dela) + espresso + marfim + areia.
 */
 :root {
   /* espresso — fundos escuros, botões principais, títulos */
@@ -20,17 +20,19 @@
   --espresso-700: #2a1d14;
   --espresso-800: #211710;
   --espresso-900: #171009;
-  /* laranja — botões de destaque, bordas, selos (cor da marca da Beatys) */
-  --gold-50: #fef6ec;
-  --gold-100: #fdeed7;
-  --gold-200: #fbddb0;
-  --gold-300: #f8c87e;
-  --gold-400: #f0a84c;
-  --gold-500: #e8892b;
-  --gold-600: #d2741a;
-  --gold-700: #a85e12;
-  --gold-800: #7e4a0e;
-  --gold-900: #5c3608;
+  /* bordô — botões de destaque, bordas, selos (cor da marca da Beatys).
+     O 500 é o bordô clássico #800020; texto sobre ele é sempre branco
+     (ver os usos de bg-gold-500: usam text-white, não text-ink). */
+  --gold-50: #fdf4f6;
+  --gold-100: #fae4e9;
+  --gold-200: #f3c9d2;
+  --gold-300: #e5a3b1;
+  --gold-400: #b5506a;
+  --gold-500: #800020;
+  --gold-600: #6b001b;
+  --gold-700: #560015;
+  --gold-800: #400010;
+  --gold-900: #2b000a;
   /* areia — apoio */
   --sand-500: #b59a74;
   /* marfim — fundo geral */

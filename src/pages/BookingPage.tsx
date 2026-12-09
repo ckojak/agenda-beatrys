@@ -267,6 +267,19 @@ export default function BookingPage() {
     if (!service?.professional_id) return [];
     return professionals.filter((p) => p.id === service.professional_id);
   }, [service, professionals]);
+
+  // Endereço e Maps do estúdio — o salvo no banco (na profissional) quando
+  // existir, senão o fixo de src/config/brand.ts. Enquanto o SQL de
+  // localização não for aplicado, o banco não devolve endereço e tudo
+  // continua vindo do brand.ts, como hoje.
+  const studioAddress = useMemo(() => {
+    const fromDb = professionals.find((p) => p.address?.trim())?.address?.trim();
+    return fromDb || BRAND.address;
+  }, [professionals]);
+  const studioMapsUrl = useMemo(() => {
+    const fromDb = professionals.find((p) => p.maps_url?.trim())?.maps_url?.trim();
+    return fromDb || BRAND.mapsUrl;
+  }, [professionals]);
   const showProfessionalStep = serviceProfessionals.length > 1;
 
   // Passos visíveis — o passo "Profissional" some quando só há 1 opção.
@@ -778,7 +791,7 @@ export default function BookingPage() {
           no topo atrás da foto circular, frase do slogan em cinza pequeno,
           botão grande em pílula, link sublinhado e botões empilhados de
           largura cheia. Sem título grande. Localização só aparece quando
-          há Maps URL — hoje vazio. */}
+          há Maps URL (do banco ou do brand.ts). */}
       {step !== 'pix' && step !== 'done' && (
         <section id="hero" className="relative bg-white">
           <div aria-hidden="true" className="hero-band absolute inset-x-0 top-0 h-[190px] bg-gold-200" />
@@ -787,7 +800,7 @@ export default function BookingPage() {
             <p className="text-sm text-stone-500 mt-10">{BRAND.heroPhrase}</p>
             <button
               onClick={startFlow}
-              className="inline-block mt-6 bg-gold-500 text-ink font-semibold rounded-full px-10 py-3.5 text-base"
+              className="inline-block mt-6 bg-gold-500 text-white font-semibold rounded-full px-10 py-3.5 text-base"
             >
               Agendar horário
             </button>
@@ -812,9 +825,9 @@ export default function BookingPage() {
                 </svg>
                 WhatsApp
               </a>
-              {BRAND.mapsUrl ? (
+              {studioMapsUrl ? (
                 <a
-                  href={BRAND.mapsUrl}
+                  href={studioMapsUrl}
                   target="_blank"
                   rel="noreferrer"
                   className="flex w-full items-center justify-center gap-2 bg-white border border-stone-300 rounded-full px-4 py-3 text-sm font-semibold text-ink shadow-sm"
@@ -858,7 +871,7 @@ export default function BookingPage() {
                     <span
                       className={`w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-xs font-bold ${
                         current
-                          ? 'bg-gold-500 text-ink'
+                          ? 'bg-gold-500 text-white'
                           : done
                             ? 'bg-brand-700 text-cream'
                             : 'bg-white border border-stone-300 text-stone-400'
@@ -920,7 +933,7 @@ export default function BookingPage() {
                       <span className="flex flex-wrap items-center gap-2">
                         <span className="font-semibold text-ink leading-snug">{s.name}</span>
                         {bestSeller && (
-                          <span className="text-[10px] font-bold uppercase tracking-wide bg-gold-500 text-ink rounded-full px-2 py-0.5 shrink-0">
+                          <span className="text-[10px] font-bold uppercase tracking-wide bg-gold-500 text-white rounded-full px-2 py-0.5 shrink-0">
                             Mais pedido
                           </span>
                         )}
@@ -940,7 +953,7 @@ export default function BookingPage() {
                         sinal: {brl(calcAmountNowCents(s.price_cents, depositConfigOf(s), 'deposit'))}
                       </span>
                       {selected && (
-                        <span className="mt-1.5 ml-auto w-5 h-5 rounded-full bg-gold-500 text-ink flex items-center justify-center text-xs font-bold">
+                        <span className="mt-1.5 ml-auto w-5 h-5 rounded-full bg-gold-500 text-white flex items-center justify-center text-xs font-bold">
                           ✓
                         </span>
                       )}
@@ -1098,7 +1111,7 @@ export default function BookingPage() {
                       )}
                     </span>
                     {selected && (
-                      <span className="mt-1.5 ml-auto w-5 h-5 shrink-0 rounded-full bg-gold-500 text-ink flex items-center justify-center text-xs font-bold">
+                      <span className="mt-1.5 ml-auto w-5 h-5 shrink-0 rounded-full bg-gold-500 text-white flex items-center justify-center text-xs font-bold">
                         ✓
                       </span>
                     )}
@@ -1190,7 +1203,7 @@ export default function BookingPage() {
                       }
                       className={`rounded-lg py-1.5 px-0.5 min-w-0 ${
                         isSelected
-                          ? 'bg-gold-500 text-ink ring-2 ring-gold-600'
+                          ? 'bg-gold-500 text-white ring-2 ring-gold-600'
                           : info.state === 'free'
                             ? 'bg-white border border-stone-200 text-ink hover:border-green-600'
                             : info.state === 'loading'
@@ -1865,7 +1878,7 @@ export default function BookingPage() {
       <ContactBlock />
 
       <footer className="max-w-md md:max-w-2xl lg:max-w-3xl mx-auto text-center text-xs text-stone-500 pb-28 md:pb-10 px-4">
-        {BRAND.name} • {BRAND.address}
+        {BRAND.name} • {studioAddress}
         <br />
         <a href="/privacidade" className="underline">Política de privacidade</a>
         {' • '}
