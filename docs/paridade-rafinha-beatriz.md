@@ -32,6 +32,8 @@ Legenda: ✅ sincronizado · ⏳ pendente de port · 🔀 divergente por desenho
 | **Pix 4/4:** `whatsappConfirmUrl()` com opção `pending` + mesmo botão no retorno do cartão em análise | `9a3160b` | `65645c4` | 08/12/2026 | ✅ |
 | Taxa exibida conforme o modo real (split = metade; fallback = cheia): `mp_connected` em `/api/services` e `/api/professionals` + `calcDisplayFeeCents()` na tela de pagamento (antes a tela sempre mostrava split e o Pix cobrava a cheia na Beatys: R$ 53,77 vs R$ 55,04) | `cc44691` | `a3976f8` | 08/12/2026 | ✅ |
 | UX como a Agenda Ágil: hero minimalista (foto em destaque, frase curta, botão grande, pílulas WhatsApp/Instagram, sem faixa escura), título próprio "Agende em menos de 1 minuto", resumo fixo com valores em todas as etapas (sidebar desktop + barra inferior celular), calendário com underline verde no dia com vaga / vermelho sem vaga / selecionado dourado (sem "N livres"), cartão da profissional no fluxo, frase de orientação por etapa, CPF no formulário (máscara + validação; SQL em `db/migrations/2026-12-08-cpf-cliente.sql`, APLICADO 08/12 ~20:05 nos dois bancos e verificado — coluna `customer_cpf` em `bookings` e `clients`, CPF gravado nas novas reservas) | `d7c3a09` | `49ee084` | 08/12/2026 | ✅ |
+| Localização exata do estúdio no admin (aba Profissionais: endereço, link do Google Maps e botão "Usar minha localização atual" com geolocalização + Nominatim; o endereço salvo vale no site e nos lembretes; sem o SQL, o admin avisa e o site segue no endereço fixo de `brand.ts`) — SQL em `db/migrations/2026-12-08-localizacao-profissional.sql`, **NÃO APLICADO** nos dois bancos, aguardando aprovação do Carlos | `1169681` | `6fa68b5` | 08/12/2026 | ✅ código / ⏳ SQL |
+| Neve de Natal desligada (`SNOW_ENABLED = false` em `src/config/brand.ts` nos dois) | `1169681` | `6fa68b5` | 08/12/2026 | ✅ |
 | Entrada standalone (como a Agenda Ágil): primeira tela mostra SÓ o hero (foto, frase, botão grande "Agendar horário", "Ver meus agendamentos", pílulas WhatsApp/Instagram) — sem lista de serviços, preços ou durações; o fluxo (a partir da escolha do serviço) só aparece ao tocar em "Agendar horário"; "Ver meus agendamentos" abre a consulta; reserva restaurada (?reserva= / Pix pendente) vai direto ao fluxo; "Fazer outro agendamento" e cancelar o Pix voltam à entrada limpa | `ba17ba1` | `66087dc` | 08/12/2026 | ✅ |
 | Multi-profissional (passo Profissional no fluxo, aba Profissionais, slots por profissional) | `c6c1c7c` + `959113f` | `1c32cca` (base) | 07/12/2026 | ✅ |
 | Depósito configurável por serviço (% ou fixo) + opção pagar 100% | `43255e0` | `1c32cca` (base) | 08/12/2026 | ✅ |
@@ -59,7 +61,7 @@ Legenda: ✅ sincronizado · ⏳ pendente de port · 🔀 divergente por desenho
 | Item | Rafinha | Beatrys |
 |---|---|---|
 | Marca / nome exibido | Rafinha Moraes — Lash Rafinha Moraes | Beatrys Macedo — @beatrys_lashdesigner |
-| Cor de destaque | Dourado (#B8923A) | Laranja da marca dela (#E8892B) — fundo creme e texto escuro mantidos |
+| Cor de destaque | Dourado (#B8923A) | Bordô em degradê/metálico (#560015 → #800020 → #a4133c, com brilho acetinado; faixa curva em rosa-vinho claro #f3c9d2) — fundo creme e texto escuro mantidos |
 | Descriptor Mercado Pago | `LASH RAFINHA` | `LASH BEATRYS` |
 | Catálogo | Serviços da Rafinha (ex.: Henna R$ 40, 30% sinal) | 10 serviços próprios da Beatrys |
 | WhatsApp do estúdio / profissional | (21) 99218-5302 | (21) 96666-2887 |
@@ -97,7 +99,19 @@ Legenda: ✅ sincronizado · ⏳ pendente de port · 🔀 divergente por desenho
   → laranja da marca dela (`2b10853`, só `src/index.css` — escala `gold-*`
   virou laranja #E8892B — e a barra do gráfico do Financeiro em
   `src/pages/AdminPage.tsx`). Espresso/creme/texto escuro mantidos. A
-  Rafinha continua dourada.
+  Rafinha continua dourada. **Superado em 08/12/2026 à noite: o laranja
+  virou bordô** — primeiro chapado (`6fa68b5`: rampa bordô #800020, texto
+  sobre o destaque passa a branco, barra do Financeiro #800020) e depois
+  em degradê/metálico (`fcb614f`: regra `.bg-gold-500` em `src/index.css`
+  com degradê #560015 → #800020 → #a4133c + brilho acetinado; barra do
+  gráfico com `url(#bordoBar)`). Sem #E8892B e sem #fbddb0 no bundle.
+  Anéis/bordas seguem bordô sólido (linhas finas de 1px).
+- 08/12/2026 — `1169681` ↔ `6fa68b5`: localização exata no admin + neve
+  desligada (mesma mudança nos dois repos: SQL
+  `db/migrations/2026-12-08-localizacao-profissional.sql` — NÃO APLICADO
+  nos dois bancos —, API + admin + site público com fallback para
+  `brand.ts`, `SNOW_ENABLED = false` nos dois; só a paleta não foi
+  portada: Beatys bordô, Rafinha dourada).
 - 08/12/2026 — `04344c1` ↔ `5c34c16`: entrada igual à Agenda Ágil (mesma
   mudança aplicada nos dois repos, arquivos idênticos salvo a paleta:
   faixa curva `hero-band` atrás da foto circular — pêssego `gold-200`
